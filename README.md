@@ -18,6 +18,7 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | `syncbox-client` | skeleton — parses arguments, logs, exits |
 | `syncbox-server` | skeleton — parses arguments, logs, exits |
 | Unit tests (GoogleTest) | 3 smoke tests passing |
+| Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 | Everything else | not started |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -34,6 +35,7 @@ added milestone by milestone and this README is updated to match.
 ## Building
 
 ```powershell
+. .\scripts\dev-shell.ps1        # loads MSVC env; dot-source it, once per terminal
 cmake --preset windows-debug      # first run also builds vcpkg dependencies
 cmake --build --preset windows-debug
 ctest --preset windows-debug

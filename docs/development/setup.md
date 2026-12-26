@@ -78,32 +78,26 @@ network.
 
 ## 5. Build
 
-A developer command prompt is **not** required — CMake locates MSVC through the
-preset's `architecture` setting.
+The presets use the Ninja generator, which needs the MSVC developer
+environment loaded first. `scripts/dev-shell.ps1` does that — **dot-source** it
+so it applies to your current session:
 
 ```powershell
+. .\scripts\dev-shell.ps1      # note the leading dot and space
 cmake --preset windows-debug
 cmake --build --preset windows-debug
 ctest --preset windows-debug
 ```
 
+It prints the toolset, `VCPKG_ROOT`, cmake and ninja paths it resolved, so a
+missing piece is obvious immediately. Run it once per terminal session.
+
 The first configure builds every vcpkg dependency from source and will take
 considerably longer than later ones. Results are cached in
 `VCPKG_DEFAULT_BINARY_CACHE`, so a clean rebuild of the project itself is fast.
 
-## Troubleshooting
+---
 
-**`Could not find toolchain file ... vcpkg.cmake`**
-`VCPKG_ROOT` is unset in this shell. Check with `$env:VCPKG_ROOT`; open a new
-terminal if you set it in the step above.
-
-**`No CMAKE_CXX_COMPILER could be found`**
-The Build Tools install did not complete, or the Windows SDK component is
-missing. Re-run the `vswhere` check in step 1.
-
-**vcpkg fails with a disk-space error**
-`buildtrees` filled the drive. `Remove-Item -Recurse -Force D:\vcpkg\buildtrees`
-is safe — it is scratch space and will be recreated.
-
-**`ninja: command not found`**
-Ninja is not on `PATH`. Re-open the terminal after installing it.
+If a step fails, see
+[troubleshooting.md](troubleshooting.md) — it records the problems hit while
+setting this environment up and what was done instead.

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "syncbox",
+  "version-string": "0.1.0",
+  "description": "Distributed file synchronization system",
+  "builtin-baseline": "41536654189961b6bf8ff603207f7efc2cf98ca3",
+  "dependencies": [
+    "nlohmann-json",
+    "openssl",
+    "spdlog",
+    "cli11",
+    "gtest"
+  ],
+  "features": {
+    "client": {
+      "description": "Dependencies for the SyncBox client",
+      "dependencies": [
+        "sqlite3",
+        { "name": "boost-asio", "default-features": false },
+        { "name": "boost-beast", "default-features": false },
+        { "name": "boost-uuid", "default-features": false }
+      ]
+    },
+    "server": {
+      "description": "Dependencies for the SyncBox server",
+      "dependencies": [
+        "libpqxx",
+        "argon2",
+        { "name": "boost-asio", "default-features": false },
+        { "name": "boost-beast", "default-features": false },
+        { "name": "boost-uuid", "default-features": false }
+      ]
+    }
+  }
+}

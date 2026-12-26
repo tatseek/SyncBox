@@ -1,0 +1,37 @@
+# Build output
+build/
+out/
+cmake-build-*/
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.lib
+*.dll
+
+# vcpkg
+vcpkg_installed/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+
+# Dashboard
+dashboard/node_modules/
+dashboard/dist/
+
+# Local runtime state
+*.sqlite
+*.sqlite3
+*.db
+storage/
+logs/
+
+# Secrets and local config -- never commit (spec 16.4)
+.env
+.env.*
+!.env.example
+*.pem
+*.key

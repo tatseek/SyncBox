@@ -7,6 +7,7 @@
   "dependencies": [
     "nlohmann-json",
     "openssl",
+    "tl-expected",
     "spdlog",
     "cli11",
     "gtest"
@@ -16,9 +17,18 @@
       "description": "Dependencies for the SyncBox client",
       "dependencies": [
         "sqlite3",
-        { "name": "boost-asio", "default-features": false },
-        { "name": "boost-beast", "default-features": false },
-        { "name": "boost-uuid", "default-features": false }
+        {
+          "name": "boost-asio",
+          "default-features": false
+        },
+        {
+          "name": "boost-beast",
+          "default-features": false
+        },
+        {
+          "name": "boost-uuid",
+          "default-features": false
+        }
       ]
     },
     "server": {
@@ -26,9 +36,18 @@
       "dependencies": [
         "libpqxx",
         "argon2",
-        { "name": "boost-asio", "default-features": false },
-        { "name": "boost-beast", "default-features": false },
-        { "name": "boost-uuid", "default-features": false }
+        {
+          "name": "boost-asio",
+          "default-features": false
+        },
+        {
+          "name": "boost-beast",
+          "default-features": false
+        },
+        {
+          "name": "boost-uuid",
+          "default-features": false
+        }
       ]
     }
   }

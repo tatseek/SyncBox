@@ -3,8 +3,8 @@
 A cross-platform file synchronization system built with C++20. SyncBox keeps a
 selected directory consistent across multiple devices through a central server.
 
-**Status:** early development — milestone M0 (foundation). The client and server
-are skeletons; no synchronization is implemented yet.
+**Status:** early development — milestone M1 (filesystem). The client can scan a
+directory and emit a verified manifest; no synchronization is implemented yet.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -15,11 +15,15 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Component | State |
 |---|---|
 | Build system (CMake + vcpkg) | working |
-| `syncbox-client` | skeleton — parses arguments, logs, exits |
+| Path validation and normalization | working — ASCII case folding; NFC deferred |
+| Streaming SHA-256 | working — verified against FIPS 180-4 vectors |
+| Directory scanner | working — metadata, hashes, file identity, JSON output |
+| `syncbox-client scan` | working |
 | `syncbox-server` | skeleton — parses arguments, logs, exits |
-| Unit tests (GoogleTest) | 3 smoke tests passing |
+| Filesystem watcher | not started |
+| Networking, database, sync engine, dashboard | not started |
+| Unit tests (GoogleTest) | 70 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
-| Everything else | not started |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
 added milestone by milestone and this README is updated to match.
@@ -48,10 +52,38 @@ a while. Subsequent configures reuse the binary cache.
 
 ## Running
 
+Scan a directory and print a manifest to standard output:
+
+```powershell
+.\build\windows-debug\bin\syncbox-client.exe scan C:\path\to\folder
+```
+
+Diagnostics go to stderr and the manifest to stdout, so it redirects cleanly:
+
+```powershell
+syncbox-client scan C:\path\to\folder -o manifest.json
+syncbox-client scan C:\path\to\folder --no-hashes   # metadata only, faster
+```
+
+Each entry carries its path in both forms (case-preserving and normalized),
+type, size, modification time, SHA-256, and the platform file identity used
+for rename detection. Entries are sorted by normalized path, so scanning the
+same tree twice produces identical output and two scans can be diffed.
+
+Exit codes: `0` clean, `1` completed with issues (listed under `issues`),
+`2` the root could not be read.
+
+The server is still a skeleton:
+
 ```powershell
 .\build\windows-debug\bin\syncbox-server.exe --port 8080
-.\build\windows-debug\bin\syncbox-client.exe --root C:\path\to\sync\folder
 ```
+
+### Measured performance
+
+On 7,993 files / 315 MiB (Debug build, Defender on): metadata walk 3.8 s,
+SHA-256 of everything adds 2.2 s at ~142 MiB/s. Full method and caveats in
+[docs/08-performance/benchmark-results.md](docs/08-performance/benchmark-results.md).
 
 ## Repository layout
 

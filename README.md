@@ -3,8 +3,9 @@
 A cross-platform file synchronization system built with C++20. SyncBox keeps a
 selected directory consistent across multiple devices through a central server.
 
-**Status:** early development — milestone M1 (filesystem). The client can scan a
-directory and emit a verified manifest; no synchronization is implemented yet.
+**Status:** early development — milestone M2 (networking). The client can scan,
+watch and diff a directory; the server now answers HTTP. No synchronization is
+implemented yet.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -20,11 +21,13 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Directory scanner | working — metadata, hashes, file identity, JSON output |
 | Filesystem watcher | working on Windows (`ReadDirectoryChangesW`); Linux and macOS pending |
 | `syncbox-client scan` / `watch` / `diff` | working |
-| `syncbox-server` | skeleton — parses arguments, logs, exits |
+| HTTP server (Boost.Beast) | working — routing, error model, graceful shutdown |
+| `syncbox-server` | serves `/healthz`, `/readyz`, `/api/v1/meta/version` |
 | Event debouncer | working — collapses duplicate events, drops transient temp files |
 | Reconciler | working — diffs two scans, detects renames by file identity |
-| Networking, database, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 135 passing |
+| HTTP client, database, sync engine, dashboard | not started |
+| Unit tests (GoogleTest) | 183 passing |
+| Integration tests (real sockets) | 24 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -109,11 +112,39 @@ reached. `--json` emits the change set on stdout.
 Exit codes follow the diff convention: `0` identical, `1` differences found,
 `2` an input could not be read.
 
-The server is still a skeleton:
+### Server
 
 ```powershell
-.\build\windows-debug\bin\syncbox-server.exe --port 8080
+.\build\windows-debug\bin\syncbox-server.exe --port 8080 --routes
 ```
+
+It binds loopback by default: there is no authentication until M4, so exposing
+it to a network has to be a deliberate `--bind` away. `--port 0` takes any free
+port and logs which one. Logs go to stderr, like the client.
+
+Three endpoints exist so far:
+
+```
+GET /healthz                 liveness -- never consults a dependency
+GET /readyz                  readiness -- 503 once there is a database to miss
+GET /api/v1/meta/version     build identity
+```
+
+Every response carries `X-Request-Id`, which also appears in the log line and
+inside error bodies, so one token links a report to the request that caused it.
+Failures share a single shape:
+
+```json
+{ "error": { "code": "not_found", "message": "No route for GET /nope",
+             "request_id": "b523a0d66521d664" } }
+```
+
+`code` is stable and safe to branch on. Internal failures return `internal_error`
+and nothing else: the detail is logged, never sent. See
+[ADR-010](docs/decisions/ADR-010-http-transport-and-handler-interface.md).
+
+No endpoint from specification §15 is implemented yet — those need the database
+(M3) and authentication (M4).
 
 ### Measured performance
 

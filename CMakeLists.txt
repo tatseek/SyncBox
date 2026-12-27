@@ -27,6 +27,11 @@ add_library(syncbox::compile_options ALIAS syncbox_compile_options)
 if(MSVC)
     target_compile_options(syncbox_compile_options INTERFACE
         /W4 /permissive- /utf-8 /Zc:__cplusplus /Zc:preprocessor /EHsc /MP)
+    # Third-party headers are reached through <angle brackets> and our own
+    # through "quotes", so this silences Boost and friends under /W4 /WX
+    # without lowering the bar for any SyncBox code.
+    target_compile_options(syncbox_compile_options INTERFACE
+        /external:anglebrackets /external:W0)
     target_compile_definitions(syncbox_compile_options INTERFACE
         WIN32_LEAN_AND_MEAN
         NOMINMAX

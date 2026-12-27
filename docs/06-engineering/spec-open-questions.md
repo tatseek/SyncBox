@@ -2,16 +2,39 @@
 
 Design gaps found while reviewing `docs/PROJECT_SPECIFICATION.md` v1.0 on
 2026-12-27, before implementation started. Each one changes either the database
-schema or the wire protocol, so they are cheaper to settle on paper than after
-M3. Items 1–4 should be resolved before the schema is written.
+schema or the wire protocol, so they were settled on paper before M2 fixed the
+wire protocol and M3 wrote the schema.
 
-None of these are errors of principle — the spec's core model (server-assigned
-cursors, base-version conflict detection, streaming hashes) is sound. They are
-places where the model is underspecified.
+None of these were errors of principle — the spec's core model (server-assigned
+cursors, base-version conflict detection, streaming hashes) is sound. They were
+places where the model was underspecified.
+
+## Status
+
+All seven are **resolved**, each in an ADR. This document is kept as the record
+of what was wrong and why, not as a live list.
+
+| # | Question | Resolved by |
+|---|---|---|
+| 1 | Renames have no version to carry them | [ADR-007](../decisions/ADR-007-file-versioning-and-renames.md) |
+| 2 | The BIGINT cursor can skip events | [ADR-006](../decisions/ADR-006-change-feed-and-device-cursors.md) |
+| 3 | Path uniqueness collides with tombstones | [ADR-005](../decisions/ADR-005-path-case-and-normalization.md) |
+| 4 | No table for refresh tokens or sessions | [ADR-008](../decisions/ADR-008-authentication-and-token-lifecycle.md) |
+| 5 | Blobs have no reference count | [ADR-009](../decisions/ADR-009-blob-storage-and-deduplication.md) |
+| 6 | Two endpoints both commit a version | [ADR-007](../decisions/ADR-007-file-versioning-and-renames.md) |
+| 7 | Path case handling was deferred | [ADR-005](../decisions/ADR-005-path-case-and-normalization.md) |
+
+One of these changed on review. Item 1 originally recommended making every
+change create a version, renames included. That was wrong: §13.1 defines a
+version as a *content* state, and the uniformity was not worth contradicting
+the model. ADR-007 keeps versions content-only and puts paths on change events
+instead.
 
 ---
 
 ## 1. Rename has no version to carry it — BLOCKING for M4
+
+> **Resolved** by [ADR-007](../decisions/ADR-007-file-versioning-and-renames.md): versions stay content-only; `change_events` carries `path` and `old_path`; `files.path_generation` gives renames a conflict check.
 
 **Where:** §13.1, §14.1 (`change_events`, `file_versions`)
 
@@ -36,6 +59,8 @@ wrong history.
 time", which is what §13.1 already says a version is.
 
 ## 2. The BIGINT cursor can skip events — BLOCKING for M4
+
+> **Resolved** by [ADR-006](../decisions/ADR-006-change-feed-and-device-cursors.md): a per-sync-root counter allocated with `UPDATE ... RETURNING`, whose row lock makes allocation order equal commit order.
 
 **Where:** §13.3, §14.1 (`change_events.id`)
 
@@ -62,6 +87,8 @@ invariant is easy to state and test. Revisit if it becomes a bottleneck.
 
 ## 3. Path uniqueness collides with tombstones — BLOCKING for M3
 
+> **Resolved** by [ADR-005](../decisions/ADR-005-path-case-and-normalization.md) and the partial index below.
+
 **Where:** §14.1 (`files`)
 
 The spec suggests `UNIQUE (sync_root_id, relative_path)`. Once a file is deleted
@@ -80,6 +107,8 @@ See item 7 for what `relative_path_normalized` must contain.
 
 ## 4. No table for refresh tokens or sessions — BLOCKING for M3
 
+> **Resolved** by [ADR-008](../decisions/ADR-008-authentication-and-token-lifecycle.md): hashed, rotating refresh tokens with reuse treated as theft; 15-minute JWTs with a device-revocation check.
+
 **Where:** §14.1 vs FR-01 and §15.1
 
 FR-01 says "tokens can expire and be revoked"; §15.1 defines `/auth/refresh`
@@ -93,6 +122,8 @@ issued_at, expires_at, revoked_at, replaced_by). Store a hash of the token, neve
 the token. Rotate on every refresh and treat reuse of a rotated token as theft.
 
 ## 5. Content-addressed blobs have no reference count
+
+> **Resolved** by [ADR-009](../decisions/ADR-009-blob-storage-and-deduplication.md): per-user dedup, transactional refcounts, deferred deletion after a grace period.
 
 **Where:** §7.3, §12.1, §26.11
 
@@ -114,6 +145,8 @@ server by timing an upload. Per-user dedup avoids this. §12.1's phrase
 
 ## 6. Two endpoints both commit a version
 
+> **Resolved** by [ADR-007](../decisions/ADR-007-file-versioning-and-renames.md): `/uploads/{id}/complete` commits content; `/sync/commit` commits metadata-only changes.
+
 **Where:** §15.4 (`POST /uploads/{id}/complete`) vs §15.5 (`POST /sync/commit`)
 
 Both appear to create a version and resolve the base-version conflict check.
@@ -127,6 +160,8 @@ content transfer (rename, delete, directory create) — which also gives item 1 
 natural home.
 
 ## 7. Path case handling is deferred but cannot be
+
+> **Resolved** by [ADR-005](../decisions/ADR-005-path-case-and-normalization.md), implemented in `RelativePath`.
 
 **Where:** §14.1 ("Handle case sensitivity consistently across supported platforms")
 
@@ -153,11 +188,13 @@ on Linux but not Windows (`:`, `*`, `?`, `"`, `<`, `>`, `|`).
 ## Smaller notes
 
 - **Directories have no version model.** `files.entry_type` can be `directory`,
-  but a directory has no content hash. What does `current_version_id` mean for
-  one? Probably `NULL`, but say so.
+  but a directory has no content hash. Decided: `current_version_id` is `NULL`
+  for a directory, and a directory never gets a `file_versions` row. Its
+  creation, rename and deletion travel as change events only (ADR-007).
 - **§6 names no C++ libraries and no dependency manager.** Resolved in ADR-001.
 - **`upload_sessions` has no `base_version_id`.** §15.6's example request carries
-  one, and §13.4 needs it at commit time, but the table does not store it. Add it.
+  one, and §13.4 needs it at commit time, but the table does not store it.
+  Added in ADR-007.
 - **Schedule (§5): 7–8 weeks is optimistic** for one developer building a C++
   client, a C++ server, a React dashboard, Docker packaging and CI. M0–M4 is the
   substantive core; M6–M7 are comparatively cheap. The spec already calls the

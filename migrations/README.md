@@ -5,11 +5,10 @@ Forward-only, numbered SQL migrations for the PostgreSQL server schema
 
 Naming: `NNNN_short_description.sql`, applied in ascending order.
 
-The schema is not written yet. Four questions in
-[../docs/06-engineering/spec-open-questions.md](../docs/06-engineering/spec-open-questions.md)
-must be settled first, because each of them changes it:
+No migrations written yet. The target schema is settled and documented in
+[../docs/04-database/schema.md](../docs/04-database/schema.md), which
+consolidates the decisions from ADR-005 through ADR-009; writing the migrations
+is transcription rather than design.
 
-- how renames are versioned (item 1)
-- how the change-event cursor avoids gaps (item 2)
-- the uniqueness index over active paths (item 3)
-- the refresh-token table (item 4)
+That document also lists seven invariants the schema cannot enforce by itself,
+each of which needs a test before M3 is complete.

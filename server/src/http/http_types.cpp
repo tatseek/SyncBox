@@ -5,13 +5,6 @@
 #include <cctype>
 
 namespace syncbox::http {
-namespace {
-
-char lower(char c) {
-    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-}
-
-}  // namespace
 
 std::string_view to_string(Method method) {
     switch (method) {
@@ -35,12 +28,6 @@ std::optional<Method> method_from_string(std::string_view name) {
     if (name == "HEAD")    return Method::Head;
     if (name == "OPTIONS") return Method::Options;
     return std::nullopt;
-}
-
-bool CaseInsensitiveLess::operator()(std::string_view a, std::string_view b) const {
-    return std::lexicographical_compare(
-        a.begin(), a.end(), b.begin(), b.end(),
-        [](char x, char y) { return lower(x) < lower(y); });
 }
 
 const std::string* Request::header(std::string_view name) const {

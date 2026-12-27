@@ -15,6 +15,7 @@
 
 #include "syncbox/filesystem/scan_json.hpp"
 #include "syncbox/filesystem/scanner.hpp"
+#include "syncbox/net/http_client.hpp"
 #include "syncbox/sync/reconciler.hpp"
 #include "syncbox/utilities/version.hpp"
 #include "syncbox/watcher/event_debouncer.hpp"
@@ -299,6 +300,67 @@ int run_watch(const std::string& root, bool quiet, bool raw,
     return 0;
 }
 
+/// Checks that a SyncBox server is reachable and reports what it is.
+///
+/// This is the client's transport exercised end to end: connection, timeout,
+/// retry and JSON decoding, with nothing else in the way. It is the first
+/// thing to run when sync is not working.
+int run_ping(const std::string& host, std::uint16_t port, int attempts, bool as_json) {
+    syncbox::net::ClientConfig config;
+    config.host = host;
+    config.port = port;
+    config.retry.max_attempts = std::max(1, attempts);
+    config.user_agent = "SyncBox/" + std::string{syncbox::version::semantic()};
+
+    syncbox::net::HttpClient client{config};
+
+    const auto started = std::chrono::steady_clock::now();
+    const auto result = client.get("/api/v1/meta/version");
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
+
+    if (!result) {
+        spdlog::error("cannot reach {}:{} ({}): {}", host, port,
+                      syncbox::net::to_string(result.error().kind), result.error().message);
+        if (as_json) {
+            std::cout << nlohmann::json{{"reachable", false},
+                                        {"error", syncbox::net::to_string(result.error().kind)},
+                                        {"attempts", result.error().attempts}}
+                             .dump(2)
+                      << '\n';
+        }
+        return 2;
+    }
+
+    if (!result->ok()) {
+        spdlog::error("{}:{} answered {} -- reachable but not healthy", host, port,
+                      result->status);
+        if (as_json) {
+            std::cout << nlohmann::json{{"reachable", true}, {"status", result->status}}.dump(2)
+                      << '\n';
+        }
+        return 1;
+    }
+
+    const auto body = result->json();
+    if (as_json) {
+        std::cout << nlohmann::json{{"reachable", true},
+                                    {"status", result->status},
+                                    {"attempts", result->attempts},
+                                    {"latency_ms", elapsed.count()},
+                                    {"server", body ? *body : nlohmann::json{}}}
+                         .dump(2)
+                  << '\n';
+    } else {
+        spdlog::info("{}:{} is up -- {} {} ({}), {} ms, {} attempt(s)", host, port,
+                     body ? body->value("name", "unknown") : "unknown",
+                     body ? body->value("version", "?") : "?",
+                     body ? body->value("platform", "?") : "?", elapsed.count(),
+                     result->attempts);
+    }
+    return 0;
+}
+
 }  // namespace
 
 extern "C" void handle_signal(int) { request_stop(); }
@@ -388,7 +450,27 @@ int main(int argc, char** argv) {
     diff->add_flag("--no-renames", diff_no_renames,
                    "Report moves as a deletion and a creation");
 
+    // --- ping ---------------------------------------------------------------
+    auto* ping = app.add_subcommand("ping", "Check that a SyncBox server is reachable");
+
+    std::string ping_host{"127.0.0.1"};
+    ping->add_option("host", ping_host, "Server host")->capture_default_str();
+
+    std::uint16_t ping_port{8080};
+    ping->add_option("-p,--port", ping_port, "Server port")->capture_default_str();
+
+    int ping_attempts{3};
+    ping->add_option("--attempts", ping_attempts, "Attempts before giving up")
+        ->capture_default_str();
+
+    bool ping_json{false};
+    ping->add_flag("--json", ping_json, "Emit the result as JSON on stdout");
+
     CLI11_PARSE(app, argc, argv);
+
+    if (*ping) {
+        return run_ping(ping_host, ping_port, ping_attempts, ping_json);
+    }
 
     if (*diff) {
         return run_diff(diff_before, diff_after, diff_json, diff_no_hashes,
@@ -413,6 +495,6 @@ int main(int argc, char** argv) {
     spdlog::info(
         "No command given. Try 'syncbox-client scan <directory>', "
         "'syncbox-client watch <directory>', 'syncbox-client diff <a> <b>', "
-        "or --help.");
+        "'syncbox-client ping <host>', or --help.");
     return 0;
 }

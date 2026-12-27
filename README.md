@@ -25,9 +25,11 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | `syncbox-server` | serves `/healthz`, `/readyz`, `/api/v1/meta/version` |
 | Event debouncer | working — collapses duplicate events, drops transient temp files |
 | Reconciler | working — diffs two scans, detects renames by file identity |
-| HTTP client, database, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 183 passing |
-| Integration tests (real sockets) | 24 passing |
+| HTTP client (Boost.Beast) | working — connection reuse, bounded retry, idempotency |
+| `syncbox-client ping` | working |
+| Database, sync engine, dashboard | not started |
+| Unit tests (GoogleTest) | 204 passing |
+| Integration tests (real sockets) | 47 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -145,6 +147,24 @@ and nothing else: the detail is logged, never sent. See
 
 No endpoint from specification §15 is implemented yet — those need the database
 (M3) and authentication (M4).
+
+### Checking a server from the client
+
+```powershell
+syncbox-client ping 127.0.0.1 --port 8080
+syncbox-client ping 127.0.0.1 --port 8080 --json
+```
+
+Exit codes: `0` up, `1` reachable but unhealthy, `2` unreachable. This is the
+client's whole transport exercised end to end — connection, timeout, retry and
+JSON decoding — so it is the first thing to run when sync is not working.
+
+The transport underneath reuses one connection across requests and retries
+transient failures with bounded exponential backoff and jitter. What it will
+*not* do is replay a POST that carries no idempotency key: after a timeout the
+client cannot tell whether the server already acted, and guessing wrong creates
+a duplicate version. See
+[ADR-011](docs/decisions/ADR-011-client-retry-and-idempotency.md).
 
 ### Measured performance
 

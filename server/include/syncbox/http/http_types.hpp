@@ -17,6 +17,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "syncbox/utilities/header_map.hpp"
+
 namespace syncbox::http {
 
 /// The methods this server routes. Anything else is answered 501.
@@ -28,15 +30,9 @@ std::string_view to_string(Method method);
 /// Parses an uppercase method name. Returns nullopt for anything unrouted.
 std::optional<Method> method_from_string(std::string_view name);
 
-/// Case-insensitive comparator, for header maps. HTTP field names are
-/// case-insensitive, so storing them in a case-sensitive map invites a bug
-/// that only shows up with an unusual client.
-struct CaseInsensitiveLess {
-    using is_transparent = void;
-    bool operator()(std::string_view a, std::string_view b) const;
-};
-
-using HeaderMap = std::map<std::string, std::string, CaseInsensitiveLess>;
+/// Field storage. Defined in shared/ because the client needs the same
+/// case-insensitive behaviour; see syncbox::CaseInsensitiveLess.
+using HeaderMap = syncbox::HeaderMap;
 
 /// A parsed inbound request.
 struct Request {

@@ -21,9 +21,9 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Filesystem watcher | working on Windows (`ReadDirectoryChangesW`); Linux and macOS pending |
 | `syncbox-client scan` / `watch` | working |
 | `syncbox-server` | skeleton — parses arguments, logs, exits |
-| Event debouncer | not started — required before events are usable |
+| Event debouncer | working — collapses duplicate events, drops transient temp files |
 | Networking, database, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 89 passing |
+| Unit tests (GoogleTest) | 110 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -82,9 +82,13 @@ syncbox-client watch C:\path\to\folder
 
 Events are **hints, not facts**. The watcher may coalesce them, report several
 for one logical change, or emit `overflow` when the kernel's buffer fills — at
-which point only a full rescan is correct. A single file save currently
-produces two events; collapsing those is the debouncer's job and it is not
-built yet.
+which point only a full rescan is correct.
+
+Raw OS events are debounced before being reported. One save produces three to
+four notifications on Windows, and a transient temp file produces a
+create/modify/delete triple that should never reach a sync engine at all. A
+representative run reported **1 event from 7 raw notifications**. Pass `--raw`
+to see the unfiltered stream, or `--quiet-period <ms>` to tune the window.
 
 The server is still a skeleton:
 

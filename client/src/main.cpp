@@ -2,6 +2,7 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -15,6 +16,7 @@
 #include "syncbox/filesystem/scan_json.hpp"
 #include "syncbox/filesystem/scanner.hpp"
 #include "syncbox/utilities/version.hpp"
+#include "syncbox/watcher/event_debouncer.hpp"
 #include "syncbox/watcher/file_watcher.hpp"
 
 namespace {
@@ -108,7 +110,8 @@ void request_stop() {
     g_wake.notify_all();
 }
 
-int run_watch(const std::string& root, bool quiet) {
+int run_watch(const std::string& root, bool quiet, bool raw,
+              std::chrono::milliseconds quiet_period) {
     auto created = syncbox::watcher::make_file_watcher(root);
     if (!created.has_value()) {
         spdlog::error("Cannot watch {}: {}", root,
@@ -117,22 +120,39 @@ int run_watch(const std::string& root, bool quiet) {
     }
     auto watcher = std::move(*created);
 
-    std::atomic<std::uint64_t> seen{0};
+    std::atomic<std::uint64_t> raw_events{0};
+    std::atomic<std::uint64_t> emitted{0};
     std::atomic<std::uint64_t> overflows{0};
 
-    const auto started = watcher->start([&](const syncbox::watcher::FileEvent& event) {
-        // Runs on the watcher thread, so it must stay cheap: anything
-        // expensive here causes the overflow it would be told about. A real
-        // sync engine hands off to a queue; printing is enough for now.
-        seen.fetch_add(1, std::memory_order_relaxed);
+    syncbox::watcher::DebounceOptions debounce_options;
+    debounce_options.quiet_period = quiet_period;
+    debounce_options.max_delay = std::max(quiet_period * 6,
+                                          std::chrono::milliseconds{2000});
+    syncbox::watcher::EventDebouncer debouncer{debounce_options};
+
+    const auto report = [&](const syncbox::watcher::FileEvent& event) {
+        emitted.fetch_add(1, std::memory_order_relaxed);
         if (event.kind == syncbox::watcher::EventKind::Overflow) {
             overflows.fetch_add(1, std::memory_order_relaxed);
             spdlog::warn("{} -- rescan required", syncbox::watcher::describe(event));
-            return;
-        }
-        if (!quiet) {
+        } else if (!quiet) {
             spdlog::info("{}", syncbox::watcher::describe(event));
         }
+    };
+
+    const auto started = watcher->start([&](const syncbox::watcher::FileEvent& event) {
+        // Runs on the watcher thread, so it must stay cheap: anything
+        // expensive here causes the overflow it would be told about.
+        raw_events.fetch_add(1, std::memory_order_relaxed);
+        if (raw) {
+            report(event);
+            return;
+        }
+        for (const auto& ready :
+             debouncer.offer(event, std::chrono::steady_clock::now())) {
+            report(ready);
+        }
+        g_wake.notify_all();
     });
 
     if (!started.has_value()) {
@@ -141,17 +161,53 @@ int run_watch(const std::string& root, bool quiet) {
         return 2;
     }
 
-    spdlog::info("Watching {} -- press Ctrl+C to stop", root);
+    spdlog::info("Watching {}{} -- press Ctrl+C to stop", root,
+                 raw ? " (raw, no debouncing)" : "");
 
-    {
-        std::unique_lock lock{g_wake_mutex};
-        g_wake.wait(lock, [] { return g_interrupted.load(std::memory_order_acquire); });
+    while (!g_interrupted.load(std::memory_order_acquire)) {
+        {
+            std::unique_lock lock{g_wake_mutex};
+            if (const auto deadline = debouncer.next_deadline()) {
+                // Sleep exactly until the earliest pending event matures,
+                // rather than waking on a fixed tick and finding nothing.
+                //
+                // No predicate here on purpose: this wait must return when
+                // the deadline passes, not only when a flag flips. A spurious
+                // wake just causes one harmless extra poll.
+                g_wake.wait_until(lock, *deadline);
+            } else {
+                // Nothing pending, so wait for work to arrive or for
+                // shutdown. The predicate must include pending work --
+                // without it, the watcher thread's notify_all() wakes this
+                // thread, the predicate is still false, and it sleeps again
+                // without ever polling.
+                g_wake.wait(lock, [&] {
+                    return g_interrupted.load(std::memory_order_acquire) ||
+                           debouncer.pending() > 0;
+                });
+            }
+        }
+
+        for (const auto& ready : debouncer.poll(std::chrono::steady_clock::now())) {
+            report(ready);
+        }
     }
 
     watcher->stop();
-    spdlog::info("Stopped. {} events observed, {} overflows.",
-                 seen.load(std::memory_order_relaxed),
+    // Anything still held back is work the engine would otherwise lose
+    // (spec section 17.5).
+    for (const auto& ready : debouncer.drain()) {
+        report(ready);
+    }
+
+    const auto in = raw_events.load(std::memory_order_relaxed);
+    const auto out = emitted.load(std::memory_order_relaxed);
+    spdlog::info("Stopped. {} raw events -> {} reported, {} overflows.", in, out,
                  overflows.load(std::memory_order_relaxed));
+    if (!raw && in > 0) {
+        spdlog::info("Debouncing removed {} of {} events ({:.0f}%).", in - out, in,
+                     100.0 * static_cast<double>(in - out) / static_cast<double>(in));
+    }
     return 0;
 }
 
@@ -210,12 +266,22 @@ int main(int argc, char** argv) {
     watch->add_flag("-q,--quiet", watch_quiet,
                     "Report only overflows and the final summary");
 
+    bool watch_raw = false;
+    watch->add_flag("--raw", watch_raw,
+                    "Report every event as the OS delivers it, without debouncing");
+
+    std::uint64_t quiet_ms = 300;
+    watch->add_option("--quiet-period", quiet_ms,
+                      "Milliseconds of silence before an event is reported")
+        ->capture_default_str();
+
     CLI11_PARSE(app, argc, argv);
 
     if (*watch) {
         std::signal(SIGINT, handle_signal);
         std::signal(SIGTERM, handle_signal);
-        return run_watch(watch_root, watch_quiet);
+        return run_watch(watch_root, watch_quiet, watch_raw,
+                         std::chrono::milliseconds{quiet_ms});
     }
 
     if (*scan) {

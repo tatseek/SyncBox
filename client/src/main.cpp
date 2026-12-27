@@ -15,6 +15,7 @@
 
 #include "syncbox/filesystem/scan_json.hpp"
 #include "syncbox/filesystem/scanner.hpp"
+#include "syncbox/sync/reconciler.hpp"
 #include "syncbox/utilities/version.hpp"
 #include "syncbox/watcher/event_debouncer.hpp"
 #include "syncbox/watcher/file_watcher.hpp"
@@ -98,6 +99,93 @@ int run_scan(const std::string& root, const std::string& output_path,
     // condition, not a scan failure. Exit 1 signals "completed with issues"
     // so a script can distinguish it from a wholly clean run.
     return result.issues.empty() ? 0 : 1;
+}
+
+/// Loads a side of a diff: either a saved scan, or a directory to scan now.
+[[nodiscard]] syncbox::Expected<sbfs::ScanResult, std::string> load_side(
+    const std::string& target, bool compute_hashes) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(target, ec) && !ec) {
+        sbfs::ScanOptions options;
+        options.compute_hashes = compute_hashes;
+        return sbfs::scan_directory(target, options);
+    }
+    return sbfs::read_scan_file(target);
+}
+
+int run_diff(const std::string& before_target, const std::string& after_target,
+             bool as_json, bool no_hashes, bool no_renames) {
+    auto before = load_side(before_target, !no_hashes);
+    if (!before.has_value()) {
+        spdlog::error("{}", before.error());
+        return 2;
+    }
+    auto after = load_side(after_target, !no_hashes);
+    if (!after.has_value()) {
+        spdlog::error("{}", after.error());
+        return 2;
+    }
+
+    syncbox::sync::ReconcileOptions options;
+    options.detect_renames = !no_renames;
+    options.compare_hashes = !no_hashes;
+
+    const syncbox::sync::ChangeSet changes =
+        syncbox::sync::reconcile(*before, *after, options);
+
+    if (as_json) {
+        nlohmann::ordered_json items = nlohmann::ordered_json::array();
+        for (const auto& change : changes.changes) {
+            nlohmann::ordered_json item{
+                {"type", syncbox::sync::to_string(change.type)},
+                {"path", change.entry.path.display()},
+                {"reason", change.reason}};
+            if (change.old_path.has_value()) {
+                item["old_path"] = change.old_path->display();
+            }
+            if (change.entry.type == sbfs::EntryType::File &&
+                change.entry.content_hash.has_value()) {
+                item["content_hash"] = *change.entry.content_hash;
+                item["size_bytes"] = change.entry.size_bytes;
+            }
+            items.push_back(std::move(item));
+        }
+        const nlohmann::ordered_json document{
+            {"stats",
+             {{"unchanged", changes.stats.unchanged},
+              {"created", changes.stats.created},
+              {"modified", changes.stats.modified},
+              {"deleted", changes.stats.deleted},
+              {"renamed", changes.stats.renamed},
+              {"type_changed", changes.stats.type_changed},
+              {"indeterminate", changes.stats.indeterminate}}},
+            {"changes", std::move(items)}};
+        std::cout << document.dump(2) << '\n';
+    } else {
+        for (const auto& change : changes.changes) {
+            if (change.old_path.has_value()) {
+                spdlog::info("{:<12} {} -> {}", syncbox::sync::to_string(change.type),
+                             change.old_path->display(), change.entry.path.display());
+            } else {
+                spdlog::info("{:<12} {}", syncbox::sync::to_string(change.type),
+                             change.entry.path.display());
+            }
+        }
+        spdlog::info("{} unchanged, {} changed ({} created, {} modified, {} deleted, "
+                     "{} renamed, {} type changed)",
+                     changes.stats.unchanged, changes.stats.total_changes(),
+                     changes.stats.created, changes.stats.modified,
+                     changes.stats.deleted, changes.stats.renamed,
+                     changes.stats.type_changed);
+        if (changes.stats.indeterminate > 0) {
+            spdlog::warn("{} entries could not be compared and were assumed modified",
+                         changes.stats.indeterminate);
+        }
+    }
+
+    // 0 means identical, 1 means differences found -- the convention diff
+    // tools use, so this composes in a script.
+    return changes.empty() ? 0 : 1;
 }
 
 /// Set from the console control handler to unblock the watch loop.
@@ -275,7 +363,37 @@ int main(int argc, char** argv) {
                       "Milliseconds of silence before an event is reported")
         ->capture_default_str();
 
+    // --- diff ---------------------------------------------------------------
+    auto* diff = app.add_subcommand(
+        "diff", "Compare two observations of a tree and report what changed");
+
+    std::string diff_before;
+    diff->add_option("before", diff_before,
+                     "Baseline: a saved scan JSON file, or a directory to scan")
+        ->required();
+
+    std::string diff_after;
+    diff->add_option("after", diff_after,
+                     "Current state: a saved scan JSON file, or a directory to scan")
+        ->required();
+
+    bool diff_json = false;
+    diff->add_flag("--json", diff_json, "Emit the change set as JSON on stdout");
+
+    bool diff_no_hashes = false;
+    diff->add_flag("--no-hashes", diff_no_hashes,
+                   "Compare by size and timestamp only (faster, less reliable)");
+
+    bool diff_no_renames = false;
+    diff->add_flag("--no-renames", diff_no_renames,
+                   "Report moves as a deletion and a creation");
+
     CLI11_PARSE(app, argc, argv);
+
+    if (*diff) {
+        return run_diff(diff_before, diff_after, diff_json, diff_no_hashes,
+                        diff_no_renames);
+    }
 
     if (*watch) {
         std::signal(SIGINT, handle_signal);
@@ -294,6 +412,7 @@ int main(int argc, char** argv) {
     spdlog::info("{}", syncbox::version::banner());
     spdlog::info(
         "No command given. Try 'syncbox-client scan <directory>', "
-        "'syncbox-client watch <directory>', or --help.");
+        "'syncbox-client watch <directory>', 'syncbox-client diff <a> <b>', "
+        "or --help.");
     return 0;
 }

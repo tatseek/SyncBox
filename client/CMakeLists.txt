@@ -4,6 +4,7 @@ add_library(syncbox_client_lib STATIC
     src/filesystem/file_identity.cpp
     src/filesystem/scan_json.cpp
     src/filesystem/scanner.cpp
+    src/sync/reconciler.cpp
     src/watcher/event_debouncer.cpp
     src/watcher/file_event.cpp
     src/watcher/windows_file_watcher.cpp)

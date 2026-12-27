@@ -19,11 +19,12 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Streaming SHA-256 | working — verified against FIPS 180-4 vectors |
 | Directory scanner | working — metadata, hashes, file identity, JSON output |
 | Filesystem watcher | working on Windows (`ReadDirectoryChangesW`); Linux and macOS pending |
-| `syncbox-client scan` / `watch` | working |
+| `syncbox-client scan` / `watch` / `diff` | working |
 | `syncbox-server` | skeleton — parses arguments, logs, exits |
 | Event debouncer | working — collapses duplicate events, drops transient temp files |
+| Reconciler | working — diffs two scans, detects renames by file identity |
 | Networking, database, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 110 passing |
+| Unit tests (GoogleTest) | 135 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -89,6 +90,24 @@ four notifications on Windows, and a transient temp file produces a
 create/modify/delete triple that should never reach a sync engine at all. A
 representative run reported **1 event from 7 raw notifications**. Pass `--raw`
 to see the unfiltered stream, or `--quiet-period <ms>` to tune the window.
+
+Compare two observations of a tree and see what changed:
+
+```powershell
+syncbox-client scan C:\path\to\folder -o baseline.json
+# ... time passes, files change ...
+syncbox-client diff baseline.json C:\path\to\folder
+```
+
+Either side may be a saved scan or a live directory. Moves are detected by
+platform file identity, so a file relocated across directories is reported as
+one `renamed` rather than a deletion and a creation; `--no-renames` forces the
+fallback. Deletions are ordered first, so applying the set in order frees a
+path before anything is created at it. Every change carries the reason it was
+reached. `--json` emits the change set on stdout.
+
+Exit codes follow the diff convention: `0` identical, `1` differences found,
+`2` an input could not be read.
 
 The server is still a skeleton:
 

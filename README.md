@@ -18,11 +18,12 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Path validation and normalization | working — ASCII case folding; NFC deferred |
 | Streaming SHA-256 | working — verified against FIPS 180-4 vectors |
 | Directory scanner | working — metadata, hashes, file identity, JSON output |
-| `syncbox-client scan` | working |
+| Filesystem watcher | working on Windows (`ReadDirectoryChangesW`); Linux and macOS pending |
+| `syncbox-client scan` / `watch` | working |
 | `syncbox-server` | skeleton — parses arguments, logs, exits |
-| Filesystem watcher | not started |
+| Event debouncer | not started — required before events are usable |
 | Networking, database, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 70 passing |
+| Unit tests (GoogleTest) | 89 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -72,6 +73,18 @@ same tree twice produces identical output and two scans can be diffed.
 
 Exit codes: `0` clean, `1` completed with issues (listed under `issues`),
 `2` the root could not be read.
+
+Watch a directory and print events until interrupted:
+
+```powershell
+syncbox-client watch C:\path\to\folder
+```
+
+Events are **hints, not facts**. The watcher may coalesce them, report several
+for one logical change, or emit `overflow` when the kernel's buffer fills — at
+which point only a full rescan is correct. A single file save currently
+produces two events; collapsing those is the debouncer's job and it is not
+built yet.
 
 The server is still a skeleton:
 

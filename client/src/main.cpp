@@ -2,15 +2,20 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <csignal>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
 
 #include "syncbox/filesystem/scan_json.hpp"
 #include "syncbox/filesystem/scanner.hpp"
 #include "syncbox/utilities/version.hpp"
+#include "syncbox/watcher/file_watcher.hpp"
 
 namespace {
 
@@ -93,7 +98,66 @@ int run_scan(const std::string& root, const std::string& output_path,
     return result.issues.empty() ? 0 : 1;
 }
 
+/// Set from the console control handler to unblock the watch loop.
+std::atomic<bool> g_interrupted{false};
+std::mutex g_wake_mutex;
+std::condition_variable g_wake;
+
+void request_stop() {
+    g_interrupted.store(true, std::memory_order_release);
+    g_wake.notify_all();
+}
+
+int run_watch(const std::string& root, bool quiet) {
+    auto created = syncbox::watcher::make_file_watcher(root);
+    if (!created.has_value()) {
+        spdlog::error("Cannot watch {}: {}", root,
+                      syncbox::watcher::describe(created.error()));
+        return 2;
+    }
+    auto watcher = std::move(*created);
+
+    std::atomic<std::uint64_t> seen{0};
+    std::atomic<std::uint64_t> overflows{0};
+
+    const auto started = watcher->start([&](const syncbox::watcher::FileEvent& event) {
+        // Runs on the watcher thread, so it must stay cheap: anything
+        // expensive here causes the overflow it would be told about. A real
+        // sync engine hands off to a queue; printing is enough for now.
+        seen.fetch_add(1, std::memory_order_relaxed);
+        if (event.kind == syncbox::watcher::EventKind::Overflow) {
+            overflows.fetch_add(1, std::memory_order_relaxed);
+            spdlog::warn("{} -- rescan required", syncbox::watcher::describe(event));
+            return;
+        }
+        if (!quiet) {
+            spdlog::info("{}", syncbox::watcher::describe(event));
+        }
+    });
+
+    if (!started.has_value()) {
+        spdlog::error("Cannot watch {}: {}", root,
+                      syncbox::watcher::describe(started.error()));
+        return 2;
+    }
+
+    spdlog::info("Watching {} -- press Ctrl+C to stop", root);
+
+    {
+        std::unique_lock lock{g_wake_mutex};
+        g_wake.wait(lock, [] { return g_interrupted.load(std::memory_order_acquire); });
+    }
+
+    watcher->stop();
+    spdlog::info("Stopped. {} events observed, {} overflows.",
+                 seen.load(std::memory_order_relaxed),
+                 overflows.load(std::memory_order_relaxed));
+    return 0;
+}
+
 }  // namespace
+
+extern "C" void handle_signal(int) { request_stop(); }
 
 int main(int argc, char** argv) {
     // Diagnostics go to stderr so stdout carries only the machine-readable
@@ -133,7 +197,26 @@ int main(int argc, char** argv) {
     bool quiet = false;
     scan->add_flag("-q,--quiet", quiet, "Suppress progress and summary logging");
 
+    // --- watch --------------------------------------------------------------
+    auto* watch = app.add_subcommand(
+        "watch", "Watch a directory and report filesystem events until interrupted");
+
+    std::string watch_root;
+    watch->add_option("root", watch_root, "Directory to watch")
+        ->required()
+        ->check(CLI::ExistingDirectory);
+
+    bool watch_quiet = false;
+    watch->add_flag("-q,--quiet", watch_quiet,
+                    "Report only overflows and the final summary");
+
     CLI11_PARSE(app, argc, argv);
+
+    if (*watch) {
+        std::signal(SIGINT, handle_signal);
+        std::signal(SIGTERM, handle_signal);
+        return run_watch(watch_root, watch_quiet);
+    }
 
     if (*scan) {
         if (quiet) {
@@ -143,6 +226,8 @@ int main(int argc, char** argv) {
     }
 
     spdlog::info("{}", syncbox::version::banner());
-    spdlog::info("No command given. Try 'syncbox-client scan <directory>' or --help.");
+    spdlog::info(
+        "No command given. Try 'syncbox-client scan <directory>', "
+        "'syncbox-client watch <directory>', or --help.");
     return 0;
 }

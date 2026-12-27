@@ -6,6 +6,7 @@ add_executable(syncbox_unit_tests
     unit/test_relative_path.cpp
     unit/test_scanner.cpp
     unit/test_sha256.cpp
+    unit/test_watcher.cpp
     unit/test_version.cpp)
 
 target_link_libraries(syncbox_unit_tests PRIVATE

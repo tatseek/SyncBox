@@ -97,6 +97,47 @@ struct FileVersion {
     UnixSeconds created_at{0};
 };
 
+enum class UploadStatus {
+    Open,        ///< Accepting chunks.
+    Assembling,  ///< Chunks complete; the server is joining and verifying them.
+    Committed,   ///< A version exists. `committed_version_id` names it.
+    Failed,      ///< Cancelled, or verification rejected the content.
+    Expired,     ///< Abandoned past `expires_at` and reaped.
+};
+
+std::string_view to_string(UploadStatus status);
+std::optional<UploadStatus> upload_status_from_string(std::string_view text);
+
+/// One in-progress or finished upload (spec 12.2).
+struct UploadSession {
+    std::string id;
+    std::string user_id;
+    std::string device_id;
+    std::optional<std::string> file_id;  ///< Known only once the file row exists.
+    std::string sync_root_id;
+    std::string relative_path;
+    std::optional<std::string> base_version_id;
+    std::int64_t expected_size{0};
+    std::string expected_hash;   ///< SHA-256 hex of the whole file, as the client claims it.
+    std::int32_t chunk_size{0};  ///< Server-chosen; the client does not get to pick.
+    std::int32_t chunk_count{0};
+    UploadStatus status{UploadStatus::Open};
+    std::optional<std::string> idempotency_key;
+    std::optional<std::string> committed_version_id;
+    UnixSeconds created_at{0};
+    UnixSeconds expires_at{0};
+
+    [[nodiscard]] bool open() const noexcept { return status == UploadStatus::Open; }
+};
+
+struct UploadChunk {
+    std::string upload_session_id;
+    std::int32_t chunk_index{0};
+    std::string chunk_hash;  ///< SHA-256 hex of this chunk's bytes.
+    std::int32_t size_bytes{0};
+    UnixSeconds received_at{0};
+};
+
 enum class ChangeEventType { Create, Update, Delete, Rename };
 
 std::string_view to_string(ChangeEventType type);

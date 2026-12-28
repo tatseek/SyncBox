@@ -12,6 +12,26 @@ std::optional<EntryType> entry_type_from_string(std::string_view text) {
     return std::nullopt;
 }
 
+std::string_view to_string(UploadStatus status) {
+    switch (status) {
+        case UploadStatus::Open:       return "open";
+        case UploadStatus::Assembling: return "assembling";
+        case UploadStatus::Committed:  return "committed";
+        case UploadStatus::Failed:     return "failed";
+        case UploadStatus::Expired:    return "expired";
+    }
+    return "open";
+}
+
+std::optional<UploadStatus> upload_status_from_string(std::string_view text) {
+    if (text == "open")       return UploadStatus::Open;
+    if (text == "assembling") return UploadStatus::Assembling;
+    if (text == "committed")  return UploadStatus::Committed;
+    if (text == "failed")     return UploadStatus::Failed;
+    if (text == "expired")    return UploadStatus::Expired;
+    return std::nullopt;
+}
+
 std::string_view to_string(ChangeEventType type) {
     switch (type) {
         case ChangeEventType::Create: return "create";

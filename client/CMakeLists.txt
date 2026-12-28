@@ -7,6 +7,9 @@ add_library(syncbox_client_lib STATIC
     src/net/http_client.cpp
     src/net/retry.cpp
     src/sync/reconciler.cpp
+    src/transfer/chunker.cpp
+    src/transfer/downloader.cpp
+    src/transfer/uploader.cpp
     src/watcher/event_debouncer.cpp
     src/watcher/file_event.cpp
     src/watcher/windows_file_watcher.cpp)

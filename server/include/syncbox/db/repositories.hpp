@@ -198,9 +198,70 @@ DbResult<models::FileVersion> create(pqxx::work& tx, std::string_view file_id,
                                      std::optional<std::string> device_id,
                                      std::optional<std::string> expected_base);
 
+DbResult<std::optional<models::FileVersion>> find_by_id(pqxx::work& tx, std::string_view id);
+
 DbResult<std::vector<models::FileVersion>> list_for_file(pqxx::work& tx,
                                                          std::string_view file_id);
 
 }  // namespace file_versions
+
+// --- transfers (spec 12.2) -------------------------------------------------
+
+namespace upload_sessions {
+
+/// Inserts @p session. The caller supplies the id, because it has to be in
+/// the response and in the scratch directory name before the row commits.
+DbResult<models::UploadSession> create(pqxx::work& tx, const models::UploadSession& session);
+
+DbResult<std::optional<models::UploadSession>> find_by_id(pqxx::work& tx, std::string_view id);
+
+/// The session a previous call with the same `Idempotency-Key` created, if
+/// any. This is what turns a replayed POST /uploads into a lookup rather
+/// than a second session against the same path (spec 17.3).
+DbResult<std::optional<models::UploadSession>> find_by_idempotency_key(pqxx::work& tx,
+                                                                       std::string_view user_id,
+                                                                       std::string_view key);
+
+/// Moves the session to @p status, but only from @p expected.
+///
+/// The precondition is the lock: two concurrent completes both read `open`,
+/// both try to move to `assembling`, and exactly one affects a row. The
+/// loser is told the upload is already being assembled instead of joining
+/// the same chunks into a second blob.
+DbResult<bool> transition(pqxx::work& tx, std::string_view id, models::UploadStatus expected,
+                          models::UploadStatus next);
+
+/// Records the version the session produced and marks it committed, in one
+/// statement so the two can never disagree.
+DbResult<void> mark_committed(pqxx::work& tx, std::string_view id, std::string_view file_id,
+                              std::string_view version_id);
+
+/// Marks every open session past its expiry as expired. Returns how many.
+DbResult<int> expire_due(pqxx::work& tx);
+
+}  // namespace upload_sessions
+
+namespace upload_chunks {
+
+/// Records a received chunk, replacing any earlier record of the same index.
+/// Re-sending a chunk after a timeout is a retry, not an error.
+DbResult<void> record(pqxx::work& tx, std::string_view session_id, int index,
+                      std::string_view chunk_hash, int size_bytes);
+
+DbResult<std::vector<models::UploadChunk>> list(pqxx::work& tx, std::string_view session_id);
+
+/// Indexes received so far, ascending. Cheaper than list() for the progress
+/// endpoint, which only needs to say what is still missing.
+DbResult<std::vector<int>> received_indexes(pqxx::work& tx, std::string_view session_id);
+
+/// How many chunks are recorded, and how many bytes they hold.
+struct Received {
+    int count{0};
+    std::int64_t bytes{0};
+};
+
+DbResult<Received> summary(pqxx::work& tx, std::string_view session_id);
+
+}  // namespace upload_chunks
 
 }  // namespace syncbox::db

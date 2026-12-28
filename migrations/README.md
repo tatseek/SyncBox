@@ -5,10 +5,25 @@ Forward-only, numbered SQL migrations for the PostgreSQL server schema
 
 Naming: `NNNN_short_description.sql`, applied in ascending order.
 
-No migrations written yet. The target schema is settled and documented in
-[../docs/04-database/schema.md](../docs/04-database/schema.md), which
-consolidates the decisions from ADR-005 through ADR-009; writing the migrations
-is transcription rather than design.
+| File | What it does |
+|---|---|
+| `0001_initial_schema.sql` | The eleven tables, constraints and indexes described in [../docs/04-database/schema.md](../docs/04-database/schema.md), consolidating ADR-005 through ADR-009. |
+| `0002_upload_session_results.sql` | Records what an upload session produced, so completing it twice returns one version rather than creating two (ADR-015). |
 
-That document also lists seven invariants the schema cannot enforce by itself,
-each of which needs a test before M3 is complete.
+## Rules
+
+Migrations are **forward-only**. There is no down-migration: reversing a schema
+change on a database holding real file metadata is a restore, not a script.
+
+Each applied migration's SHA-256 is stored in `schema_migrations`. Editing a
+file that has already been applied stops the server at startup rather than
+letting two databases claim the same schema version with different shapes. If
+a migration is wrong, write the next one.
+
+```powershell
+syncbox-server migrate-status   # exit 0 up to date, 1 pending
+syncbox-server migrate          # apply everything pending
+```
+
+Application takes a session advisory lock, so two servers starting at once
+cannot apply the same migration twice.

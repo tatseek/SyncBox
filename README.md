@@ -3,9 +3,11 @@
 A cross-platform file synchronization system built with C++20. SyncBox keeps a
 selected directory consistent across multiple devices through a central server.
 
-**Status:** early development — milestones M1–M4 complete. The client can scan,
-watch and diff a directory; the server authenticates users against PostgreSQL
-and manages devices. File transfer and the sync engine are not built yet.
+**Status:** early development — milestones M1–M5 complete. The client can scan,
+watch and diff a directory, and upload and download files in verified chunks;
+the server authenticates users against PostgreSQL, stores content in a
+deduplicated blob store, and versions it. The sync engine that ties the two
+together is not built yet.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -31,9 +33,13 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Connection pool and repositories | working — bounded, transaction-scoped |
 | Authentication (Argon2id + JWT) | working — rotation, leak detection, device revocation |
 | Device management endpoints | working |
-| File transfer, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 247 passing |
-| Integration tests (sockets + PostgreSQL) | 97 passing |
+| Chunked upload (sessions, resume, idempotent commit) | working |
+| Content-addressed blob store with per-user dedup | working |
+| Streaming download with verify-then-rename | working |
+| `syncbox-client upload` / `download` | working |
+| Sync engine, change-feed endpoints, dashboard | not started |
+| Unit tests (GoogleTest) | 282 passing |
+| Integration tests (sockets + PostgreSQL) | 129 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -130,15 +136,13 @@ Exit codes follow the diff convention: `0` identical, `1` differences found,
 .\build\windows-debug\bin\syncbox-server.exe --port 8080 --routes
 ```
 
-It binds loopback by default: there is no authentication until M4, so exposing
-it to a network has to be a deliberate `--bind` away. `--port 0` takes any free
-port and logs which one. Logs go to stderr, like the client.
-
-Three endpoints exist so far:
+It binds loopback by default; exposing it to a network has to be a deliberate
+`--bind` away. `--port 0` takes any free port and logs which one. Logs go to
+stderr, like the client.
 
 ```
 GET /healthz                 liveness -- never consults a dependency
-GET /readyz                  readiness -- 503 once there is a database to miss
+GET /readyz                  readiness -- 503 when the database is unreachable
 GET /api/v1/meta/version     build identity
 ```
 
@@ -164,10 +168,21 @@ POST   /api/v1/auth/refresh      rotate the refresh token
 POST   /api/v1/auth/logout       revoke a refresh token
 GET    /api/v1/devices           list the caller's devices
 DELETE /api/v1/devices/{id}      revoke a device
+
+POST   /api/v1/sync-roots        create a synchronization root
+GET    /api/v1/sync-roots        list them
+
+POST   /api/v1/uploads                        open an upload session
+GET    /api/v1/uploads/{id}                   progress, including what is missing
+PUT    /api/v1/uploads/{id}/chunks/{index}    send one chunk
+POST   /api/v1/uploads/{id}/complete          verify and commit
+DELETE /api/v1/uploads/{id}                   abandon it
+GET    /api/v1/downloads/{versionId}          stream a version's content
 ```
 
-Files, versions, transfers and the change feed are not built yet; their tables
-exist and are tested, but no endpoint exposes them.
+The change-feed endpoints (`/sync/changes`, `/sync/ack`, `/events`) are not
+built yet; their tables exist and are tested, and uploads already append to
+them, but nothing reads them over HTTP.
 
 ### Database
 
@@ -213,6 +228,56 @@ addresses are registered.
 See [ADR-008](docs/decisions/ADR-008-authentication-and-token-lifecycle.md),
 [ADR-012](docs/decisions/ADR-012-database-access-layer.md) and
 [ADR-013](docs/decisions/ADR-013-jwt-implementation.md).
+
+### Transferring a file
+
+```powershell
+$env:SYNCBOX_ACCESS_TOKEN = "<access token from /api/v1/auth/login>"
+
+syncbox-client upload .\report.bin -r <sync-root-id> --as reports/q4.bin --json
+syncbox-client download <version-id> .\restored.bin --expect-hash <sha256> --json
+```
+
+A file is split into server-chosen chunks (4 MiB by default, `--chunk-size-kib`
+on the server). Each chunk carries its own SHA-256 and is rejected at the door
+if the bytes do not match it; the assembled file is hashed again and refused if
+it is not what the client declared. Content that fails either check is never
+stored under the digest that claims to describe it.
+
+Uploads resume. The client asks the server which chunks are still missing and
+sends only those, so an upload interrupted at chunk 400 of 500 restarts at 400.
+Replaying the whole operation is safe too: the session is keyed on an
+idempotency key, and completing twice returns the same version rather than
+creating a second one.
+
+If the server already holds the content — the same bytes under any path in the
+same account — nothing is transferred at all and the reply says
+`"deduplicated": true`. Deduplication never crosses accounts: two users with
+identical files get separate copies, so neither can learn the other has them.
+
+**Downloads cannot corrupt what is already on disk.** The content streams to a
+temporary file *in the destination's own directory*, is verified against the
+expected hash, and only then renamed over the destination — a rename within one
+filesystem, so it is atomic. Every failure path, including a bad hash, leaves
+the existing file exactly as it was and removes the partial download. Neither
+side ever holds a whole file in memory, so a file larger than RAM is an
+ordinary transfer rather than a special case.
+
+See [ADR-014](docs/decisions/ADR-014-streaming-response-bodies.md) and
+[ADR-015](docs/decisions/ADR-015-chunked-uploads-and-blob-lifecycle.md). ADR-015
+also records one known gap: a blob assembled by an upload that then loses a
+conflict is left on disk with no database row, and nothing collects it yet.
+
+Server-side content lives under `--storage` (or `$SYNCBOX_STORAGE_ROOT`,
+defaulting to `./storage`):
+
+```
+storage/blobs/<user-uuid>/<ab>/<64-hex-digest>
+storage/tmp/uploads/<session-uuid>/000000.part
+```
+
+Every component of that path is a UUID the server generated or a digest it
+computed. A user-supplied path never reaches the filesystem on the server.
 
 ### Checking a server from the client
 

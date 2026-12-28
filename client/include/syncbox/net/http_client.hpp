@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -84,6 +85,23 @@ struct TransportError {
 
 using Result = Expected<Response, TransportError>;
 
+/// The outcome of streaming a response straight to disk.
+///
+/// `body` holds the response only when the status was NOT 2xx: an error is
+/// small and the caller needs to read it, while a success may be gigabytes
+/// and the whole point was not to hold it in memory.
+struct DownloadResponse {
+    int status{0};
+    HeaderMap headers;
+    std::string body;
+    std::uint64_t bytes_written{0};
+    int attempts{1};
+
+    [[nodiscard]] bool ok() const noexcept { return status >= 200 && status < 300; }
+};
+
+using DownloadResult = Expected<DownloadResponse, TransportError>;
+
 struct ClientConfig {
     std::string host{"127.0.0.1"};
     std::uint16_t port{8080};
@@ -97,6 +115,11 @@ struct ClientConfig {
     /// protocol returns is big; file content is fetched by a separate path
     /// that streams to disk (spec 12.4), not through here.
     std::size_t max_response_bytes{16u * 1024u * 1024u};
+
+    /// Ceiling for a streamed download. 0 means no limit. A limit still
+    /// matters when the bytes go to disk: without one, a server that keeps
+    /// sending fills the volume.
+    std::uint64_t max_download_bytes{0};
 
     RetryPolicy retry;
 
@@ -142,6 +165,20 @@ public:
     [[nodiscard]] Result put_bytes(std::string target, std::string body, HeaderMap headers = {});
 
     [[nodiscard]] Result del(std::string target, HeaderMap headers = {});
+
+    /// GETs @p target and writes the body to @p destination as it arrives.
+    ///
+    /// The file is truncated at the start of every attempt, so a retry
+    /// cannot append to a partial body from the attempt before. @p
+    /// destination should be a temporary name the caller renames into place
+    /// only after verifying the content (spec 12.4) -- this function makes no
+    /// claim about what it wrote beyond the byte count.
+    ///
+    /// A non-2xx response leaves @p destination removed rather than holding
+    /// an error page under the name of a file.
+    [[nodiscard]] DownloadResult download_to_file(std::string target,
+                                                  const std::filesystem::path& destination,
+                                                  HeaderMap headers = {});
 
     /// Drops the pooled connection. The next request opens a new one.
     void close();

@@ -21,6 +21,10 @@
 #include "syncbox/routes/auth_routes.hpp"
 #include "syncbox/routes/device_routes.hpp"
 #include "syncbox/routes/meta_routes.hpp"
+#include "syncbox/routes/sync_root_routes.hpp"
+#include "syncbox/routes/transfer_routes.hpp"
+#include "syncbox/storage/blob_store.hpp"
+#include "syncbox/transfer/upload_service.hpp"
 #include "syncbox/utilities/version.hpp"
 
 namespace {
@@ -60,8 +64,13 @@ int main(int argc, char** argv) {
     std::string database_url = env_or_empty("DATABASE_URL");
     std::string jwt_secret = env_or_empty("SYNCBOX_JWT_SECRET");
     std::string migrations_path{"migrations"};
+    std::string storage_path = env_or_empty("SYNCBOX_STORAGE_ROOT");
     std::size_t pool_size{8};
     bool migrate_on_start{false};
+
+    syncbox::transfer::TransferConfig transfer_config;
+    std::uint32_t chunk_size_kib = transfer_config.chunk_size / 1024;
+    std::uint64_t max_file_mib = transfer_config.max_file_bytes / (1024 * 1024);
 
     app.add_option("-p,--port", http_config.port, "HTTP listen port (0 picks a free one)")
         ->capture_default_str();
@@ -77,6 +86,12 @@ int main(int argc, char** argv) {
     app.add_option("--migrations", migrations_path, "Directory holding NNNN_*.sql")
         ->capture_default_str();
     app.add_flag("--migrate", migrate_on_start, "Apply pending migrations before serving");
+    app.add_option("--storage", storage_path,
+                   "Directory for blobs and upload scratch space (default: $SYNCBOX_STORAGE_ROOT)");
+    app.add_option("--chunk-size-kib", chunk_size_kib, "Upload chunk size, in KiB")
+        ->capture_default_str();
+    app.add_option("--max-file-mib", max_file_mib, "Largest file accepted, in MiB")
+        ->capture_default_str();
     app.add_option("--log-level", log_level, "trace, debug, info, warn, error, critical")
         ->capture_default_str();
     app.add_flag("--routes", print_routes, "Print the route table at startup");
@@ -151,9 +166,45 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    // --- serving requires somewhere to put content --------------------------
+    if (storage_path.empty()) storage_path = "storage";
+
+    transfer_config.chunk_size = chunk_size_kib * 1024u;
+    transfer_config.max_file_bytes = max_file_mib * 1024ull * 1024ull;
+
+    if (transfer_config.chunk_size == 0) {
+        spdlog::critical("--chunk-size-kib must be greater than zero");
+        return 2;
+    }
+    // The transport buffers one chunk in memory before the handler sees it,
+    // so a chunk larger than the body limit could never be delivered. Caught
+    // here rather than as a puzzling 413 on the first upload.
+    if (transfer_config.chunk_size > http_config.max_body_bytes) {
+        spdlog::critical("chunk size {} KiB exceeds the {} KiB request body limit", chunk_size_kib,
+                         http_config.max_body_bytes / 1024);
+        return 2;
+    }
+
+    auto blob_store = syncbox::storage::BlobStore::open(storage_path);
+    if (!blob_store) {
+        spdlog::critical("storage is unusable: {}", blob_store.error().message);
+        return 2;
+    }
+    spdlog::info("storage root: {}", blob_store->root().string());
+
+    auto store = std::make_shared<syncbox::storage::BlobStore>(std::move(*blob_store));
+
     syncbox::auth::AuthConfig auth_config;
     auth_config.jwt_secret = jwt_secret;
     auto auth_service = std::make_shared<syncbox::auth::AuthService>(*pool, auth_config);
+    auto upload_service =
+        std::make_shared<syncbox::transfer::UploadService>(*pool, store, transfer_config);
+
+    // Sweep once at startup: a crash mid-upload leaves scratch directories
+    // that nothing else will ever claim.
+    if (auto reaped = upload_service->reap_expired(); !reaped) {
+        spdlog::warn("could not reap expired uploads at startup");
+    }
 
     auto router = std::make_shared<syncbox::http::Router>();
     try {
@@ -167,6 +218,8 @@ int main(int argc, char** argv) {
         syncbox::routes::register_meta_routes(*router, std::move(meta));
         syncbox::routes::register_auth_routes(*router, auth_service);
         syncbox::routes::register_device_routes(*router, auth_service, *pool);
+        syncbox::routes::register_sync_root_routes(*router, auth_service, *pool);
+        syncbox::routes::register_transfer_routes(*router, auth_service, upload_service);
     } catch (const std::exception& e) {
         spdlog::critical("route table is invalid: {}", e.what());
         return 2;

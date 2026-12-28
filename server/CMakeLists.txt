@@ -10,6 +10,7 @@ add_library(syncbox_server_lib STATIC
     src/db/repo_content.cpp
     src/db/repo_identity.cpp
     src/db/repo_sync.cpp
+    src/db/repo_transfer.cpp
     src/http/http_types.cpp
     src/http/problem.cpp
     src/http/router.cpp
@@ -20,7 +21,11 @@ add_library(syncbox_server_lib STATIC
     src/routes/auth_routes.cpp
     src/routes/device_routes.cpp
     src/routes/meta_routes.cpp
-    src/routes/support.cpp)
+    src/routes/support.cpp
+    src/routes/sync_root_routes.cpp
+    src/routes/transfer_routes.cpp
+    src/storage/blob_store.cpp
+    src/transfer/upload_service.cpp)
 add_library(syncbox::server_lib ALIAS syncbox_server_lib)
 
 target_include_directories(syncbox_server_lib PUBLIC

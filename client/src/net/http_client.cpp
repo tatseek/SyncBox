@@ -1,6 +1,8 @@
 #include "syncbox/net/http_client.hpp"
 
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <random>
 #include <thread>
 #include <utility>
@@ -19,6 +21,9 @@ namespace asio = boost::asio;
 namespace beast = boost::beast;
 namespace bhttp = boost::beast::http;
 using tcp = boost::asio::ip::tcp;
+
+/// Most of an error body a streamed download will keep.
+constexpr std::size_t kMaxErrorBody = 64 * 1024;
 
 bhttp::verb to_beast_verb(Method method) {
     switch (method) {
@@ -186,6 +191,146 @@ struct HttpClient::Impl {
 
         return response;
     }
+
+    /// One download attempt.
+    ///
+    /// Uses a buffer_body rather than Beast's file_body because the decision
+    /// of where the bytes go cannot be made until the status line has been
+    /// read: a 404's body belongs in a string the caller can print, not in
+    /// the file it asked for. buffer_body hands over the body in pieces and
+    /// lets this function choose, which file_body -- bound to a path before
+    /// the first byte arrives -- cannot.
+    Expected<DownloadResponse, TransportError> attempt_download(
+        const Request& request, const std::filesystem::path& destination) {
+        if (auto ready = ensure_connected(); !ready) {
+            return Unexpected<TransportError>{ready.error()};
+        }
+
+        bhttp::request<bhttp::empty_body> message{to_beast_verb(request.method), request.target,
+                                                  11};
+        message.set(bhttp::field::host, config.host + ":" + std::to_string(config.port));
+        message.set(bhttp::field::user_agent, config.user_agent);
+        for (const auto& [name, value] : request.headers) message.set(name, value);
+        message.prepare_payload();
+
+        beast::error_code ec;
+        stream->expires_after(config.request_timeout);
+        bhttp::write(*stream, message, ec);
+        if (ec) {
+            const auto kind = classify(ec, connected);
+            disconnect();
+            return Unexpected<TransportError>{
+                TransportError{kind, "write failed: " + ec.message(), 1}};
+        }
+
+        beast::flat_buffer buffer;
+        bhttp::response_parser<bhttp::buffer_body> parser;
+        parser.body_limit(boost::none);  // The ceiling is enforced below, against the file.
+
+        bhttp::read_header(*stream, buffer, parser, ec);
+        if (ec) {
+            const auto kind = classify(ec, connected);
+            disconnect();
+            return Unexpected<TransportError>{
+                TransportError{kind, "reading the response header failed: " + ec.message(), 1}};
+        }
+
+        DownloadResponse response;
+        response.status = static_cast<int>(parser.get().result_int());
+        for (const auto& field : parser.get()) {
+            response.headers[std::string{field.name_string()}] = std::string{field.value()};
+        }
+
+        const bool to_file = response.ok();
+
+        std::ofstream out;
+        if (to_file) {
+            out.open(destination, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                disconnect();
+                return Unexpected<TransportError>{TransportError{
+                    TransportErrorKind::Configuration,
+                    "cannot open " + destination.string() + " for writing", 1}};
+            }
+        }
+
+        std::array<char, 256 * 1024> block{};
+        while (!parser.is_done()) {
+            parser.get().body().data = block.data();
+            parser.get().body().size = block.size();
+
+            bhttp::read(*stream, buffer, parser, ec);
+
+            // need_buffer just means "the block is full, drain it" -- it is
+            // the normal end of every iteration, not a failure.
+            if (ec == bhttp::error::need_buffer) ec = {};
+            if (ec) {
+                const auto kind = classify(ec, connected);
+                disconnect();
+                if (to_file) {
+                    out.close();
+                    std::error_code ignored;
+                    std::filesystem::remove(destination, ignored);
+                }
+                return Unexpected<TransportError>{
+                    TransportError{kind, "reading the response body failed: " + ec.message(), 1}};
+            }
+
+            const std::size_t written = block.size() - parser.get().body().size;
+            if (written == 0) continue;
+
+            response.bytes_written += written;
+
+            if (config.max_download_bytes > 0 &&
+                response.bytes_written > config.max_download_bytes) {
+                disconnect();
+                out.close();
+                std::error_code ignored;
+                std::filesystem::remove(destination, ignored);
+                return Unexpected<TransportError>{TransportError{
+                    TransportErrorKind::TooLarge,
+                    "the response exceeded max_download_bytes", 1}};
+            }
+
+            if (to_file) {
+                out.write(block.data(), static_cast<std::streamsize>(written));
+                if (!out) {
+                    disconnect();
+                    out.close();
+                    std::error_code ignored;
+                    std::filesystem::remove(destination, ignored);
+                    return Unexpected<TransportError>{TransportError{
+                        TransportErrorKind::Io, "writing " + destination.string() + " failed", 1}};
+                }
+            } else if (response.body.size() < kMaxErrorBody) {
+                // Keep enough of an error to be readable and no more: a
+                // server that answers an error with a gigabyte should not be
+                // able to make the client buffer it.
+                response.body.append(block.data(),
+                                     std::min(written, kMaxErrorBody - response.body.size()));
+            }
+        }
+
+        if (to_file) {
+            out.flush();
+            const bool good = static_cast<bool>(out);
+            out.close();
+            if (!good) {
+                std::error_code ignored;
+                std::filesystem::remove(destination, ignored);
+                return Unexpected<TransportError>{TransportError{
+                    TransportErrorKind::Io, "flushing " + destination.string() + " failed", 1}};
+            }
+        } else {
+            // Nothing was written, so nothing should be left behind under a
+            // name the caller may be about to rename into place.
+            std::error_code ignored;
+            std::filesystem::remove(destination, ignored);
+        }
+
+        if (!parser.get().keep_alive()) disconnect();
+        return response;
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -294,6 +439,59 @@ Result HttpClient::del(std::string target, HeaderMap headers) {
     request.target = std::move(target);
     request.headers = std::move(headers);
     return send(request);
+}
+
+DownloadResult HttpClient::download_to_file(std::string target,
+                                            const std::filesystem::path& destination,
+                                            HeaderMap headers) {
+    auto& impl = *impl_;
+    ++impl.stats.requests;
+
+    Request request;
+    request.method = Method::Get;
+    request.target = std::move(target);
+    request.headers = std::move(headers);
+
+    const int max_attempts = std::max(1, impl.config.retry.max_attempts);
+
+    TransportError last_error{TransportErrorKind::Io, "no attempt was made", 0};
+
+    // A GET is idempotent, and every attempt truncates the file before it
+    // writes, so retrying cannot produce a spliced body.
+    for (int attempt = 1; attempt <= max_attempts; ++attempt) {
+        if (attempt > 1) {
+            const auto delay = backoff_delay(impl.config.retry, attempt, impl.next_random01());
+            ++impl.stats.retries;
+            spdlog::debug("retrying download {} in {} ms (attempt {}/{})", request.target,
+                          delay.count(), attempt, max_attempts);
+            std::this_thread::sleep_for(delay);
+        }
+
+        ++impl.stats.attempts;
+        auto result = impl.attempt_download(request, destination);
+
+        if (result) {
+            result->attempts = attempt;
+            if (attempt < max_attempts && is_retryable_status(result->status)) {
+                last_error = TransportError{TransportErrorKind::Io,
+                                            "status " + std::to_string(result->status), attempt};
+                continue;
+            }
+            return result;
+        }
+
+        last_error = result.error();
+        last_error.attempts = attempt;
+
+        // TooLarge is a verdict, not a transient fault: trying again would
+        // download the same oversized body and reach the same limit.
+        if (last_error.kind == TransportErrorKind::TooLarge ||
+            last_error.kind == TransportErrorKind::Configuration) {
+            return Unexpected<TransportError>{last_error};
+        }
+    }
+
+    return Unexpected<TransportError>{last_error};
 }
 
 void HttpClient::close() { impl_->disconnect(); }

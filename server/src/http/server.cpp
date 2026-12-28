@@ -215,7 +215,7 @@ private:
         // password or a token (spec 16.4).
         spdlog::info("[{}] {} {} -> {} {}B {:.1f}ms", request.request_id,
                      method ? to_string(*method) : std::string_view{"?"}, request.target,
-                     response.status, response.body.size(), ms);
+                     response.status, response.content_length(), ms);
 
         response.with_header("X-Request-Id", request.request_id);
         head_only_ = (method && *method == Method::Head);
@@ -223,6 +223,8 @@ private:
     }
 
     void send(Response response) {
+        if (response.streams_file() && !head_only_) return send_file(std::move(response));
+
         auto message = std::make_shared<bhttp::response<bhttp::string_body>>(
             static_cast<bhttp::status>(response.status), 11);
 
@@ -230,8 +232,9 @@ private:
         for (const auto& [name, value] : response.headers) message->set(name, value);
 
         // Content-Length must describe the entity even for HEAD, where the
-        // body itself is omitted.
-        const std::size_t length = response.body.size();
+        // body itself is omitted -- and for a HEAD of a file response, where
+        // the file is never opened at all.
+        const auto length = response.content_length();
         if (!head_only_) message->body() = std::move(response.body);
         message->content_length(length);
         message->keep_alive(keep_alive_);
@@ -239,11 +242,51 @@ private:
         stream_.expires_after(state_->config.request_timeout);
         bhttp::async_write(stream_, *message,
                            beast::bind_front_handler(&Session::on_write, shared_from_this(),
-                                                     message));
+                                                     std::static_pointer_cast<void>(message)));
     }
 
-    void on_write(std::shared_ptr<bhttp::response<bhttp::string_body>> /*keepalive*/,
-                  beast::error_code ec, std::size_t /*bytes*/) {
+    /// Streams a blob straight from disk. Beast's file_body reads it in
+    /// blocks as the socket drains, so the server's memory use does not grow
+    /// with the size of the file being served (ADR-014).
+    void send_file(Response response) {
+        beast::error_code open_ec;
+        bhttp::file_body::value_type body;
+        body.open(response.file_path->string().c_str(), beast::file_mode::scan, open_ec);
+
+        if (open_ec) {
+            // The metadata says the blob is there and the filesystem says it
+            // is not. That is a server fault, and the client is told nothing
+            // beyond "it failed" (spec 16.4).
+            spdlog::error("cannot open blob {} for reading: {}", response.file_path->string(),
+                          open_ec.message());
+            Response failure = internal_error().to_response();
+            for (const auto& [name, value] : response.headers) {
+                if (name == "X-Request-Id") failure.with_header(name, value);
+            }
+            return send(std::move(failure));
+        }
+
+        auto message = std::make_shared<bhttp::response<bhttp::file_body>>(
+            std::piecewise_construct, std::make_tuple(std::move(body)),
+            std::make_tuple(static_cast<bhttp::status>(response.status), 11));
+
+        message->set(bhttp::field::server, server_header());
+        for (const auto& [name, value] : response.headers) message->set(name, value);
+        message->content_length(message->body().size());
+        message->keep_alive(keep_alive_);
+
+        // No request_timeout here: a large download legitimately takes longer
+        // than one request's worth of time, and cutting it off at 30 seconds
+        // would make big files impossible to fetch. The write still fails
+        // promptly if the peer stops reading.
+        stream_.expires_never();
+        bhttp::async_write(stream_, *message,
+                           beast::bind_front_handler(&Session::on_write, shared_from_this(),
+                                                     std::static_pointer_cast<void>(message)));
+    }
+
+    void on_write(std::shared_ptr<void> /*keepalive*/, beast::error_code ec,
+                  std::size_t /*bytes*/) {
         if (in_request_.exchange(false, std::memory_order_acq_rel)) {
             if (state_->active_requests.fetch_sub(1, std::memory_order_acq_rel) == 1) {
                 std::lock_guard<std::mutex> lock(state_->mutex);

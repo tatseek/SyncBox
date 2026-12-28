@@ -17,6 +17,8 @@
 #include "syncbox/filesystem/scanner.hpp"
 #include "syncbox/net/http_client.hpp"
 #include "syncbox/sync/reconciler.hpp"
+#include "syncbox/transfer/downloader.hpp"
+#include "syncbox/transfer/uploader.hpp"
 #include "syncbox/utilities/version.hpp"
 #include "syncbox/watcher/event_debouncer.hpp"
 #include "syncbox/watcher/file_watcher.hpp"
@@ -24,6 +26,21 @@
 namespace {
 
 namespace sbfs = syncbox::filesystem;
+
+/// Reads an environment variable, returning an empty string when unset.
+[[nodiscard]] std::string env_or_empty(const char* name) {
+#ifdef _WIN32
+    char* buffer = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) return {};
+    std::string value{buffer};
+    std::free(buffer);
+    return value;
+#else
+    const char* value = std::getenv(name);
+    return value == nullptr ? std::string{} : std::string{value};
+#endif
+}
 
 /// Renders a byte count for humans. Scan summaries are read by people; the
 /// JSON output carries the exact value for machines.
@@ -361,6 +378,153 @@ int run_ping(const std::string& host, std::uint16_t port, int attempts, bool as_
     return 0;
 }
 
+/// Builds a client configured for transfers.
+///
+/// The request timeout is raised well above the default: one chunk of a
+/// slow link legitimately takes longer than a metadata call, and timing it
+/// out would turn a slow upload into a failing one.
+[[nodiscard]] syncbox::net::ClientConfig transfer_client_config(const std::string& host,
+                                                                 std::uint16_t port) {
+    syncbox::net::ClientConfig config;
+    config.host = host;
+    config.port = port;
+    config.request_timeout = std::chrono::minutes{5};
+    config.user_agent = "SyncBox/" + std::string{syncbox::version::semantic()};
+    return config;
+}
+
+int run_upload(const std::string& host, std::uint16_t port, const std::string& token,
+               const std::string& sync_root_id, const std::string& local_path,
+               const std::string& relative_path, const std::string& base_version,
+               bool as_json, bool quiet) {
+    if (token.empty()) {
+        spdlog::error(
+            "no access token: pass --token or set SYNCBOX_ACCESS_TOKEN (get one from "
+            "POST /api/v1/auth/login)");
+        return 2;
+    }
+
+    syncbox::net::HttpClient client{transfer_client_config(host, port)};
+    syncbox::transfer::Uploader uploader{client, token};
+
+    if (!quiet && !as_json) {
+        uploader.on_progress([](int done, int total, std::uint64_t bytes) {
+            if (total > 0) {
+                spdlog::info("chunk {}/{} ({} sent)", done, total, human_bytes(bytes));
+            }
+        });
+    }
+
+    syncbox::transfer::UploadRequest request;
+    request.sync_root_id = sync_root_id;
+    request.local_path = local_path;
+    // Default the remote name to the local filename, which is what someone
+    // uploading a single file almost always means.
+    request.relative_path = relative_path.empty()
+                                ? std::filesystem::path{local_path}.filename().string()
+                                : relative_path;
+    if (!base_version.empty()) request.base_version_id = base_version;
+
+    const auto started = std::chrono::steady_clock::now();
+    auto result = uploader.upload(request);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
+
+    if (!result) {
+        spdlog::error("upload failed ({}): {}",
+                      syncbox::transfer::to_string(result.error().kind),
+                      result.error().message);
+        if (as_json) {
+            std::cout << nlohmann::json{
+                             {"ok", false},
+                             {"error", syncbox::transfer::to_string(result.error().kind)},
+                             {"message", result.error().message},
+                             {"status", result.error().status}}
+                             .dump(2)
+                      << '\n';
+        }
+        // 1 for a refusal the user can act on, 2 for anything else.
+        return result.error().kind == syncbox::transfer::UploadFailure::Conflict ? 1 : 2;
+    }
+
+    if (as_json) {
+        std::cout << nlohmann::json{{"ok", true},
+                                    {"upload_session_id", result->session_id},
+                                    {"version_id", result->version_id},
+                                    {"file_id", result->file_id},
+                                    {"content_hash", result->content_hash},
+                                    {"size_bytes", result->size_bytes},
+                                    {"chunks_sent", result->chunks_sent},
+                                    {"chunk_count", result->chunk_count},
+                                    {"deduplicated", result->deduplicated},
+                                    {"elapsed_ms", elapsed.count()}}
+                         .dump(2)
+                  << '\n';
+    } else {
+        spdlog::info("uploaded {} as version {} ({}, {} of {} chunk(s), {} ms){}",
+                     request.relative_path, result->version_id,
+                     human_bytes(result->size_bytes), result->chunks_sent,
+                     result->chunk_count, elapsed.count(),
+                     result->deduplicated ? " -- content was already stored" : "");
+    }
+    return 0;
+}
+
+int run_download(const std::string& host, std::uint16_t port, const std::string& token,
+                 const std::string& version_id, const std::string& destination,
+                 const std::string& expected_hash, bool as_json) {
+    if (token.empty()) {
+        spdlog::error("no access token: pass --token or set SYNCBOX_ACCESS_TOKEN");
+        return 2;
+    }
+
+    syncbox::net::HttpClient client{transfer_client_config(host, port)};
+    syncbox::transfer::Downloader downloader{client, token};
+
+    syncbox::transfer::DownloadRequest request;
+    request.version_id = version_id;
+    request.destination = destination;
+    if (!expected_hash.empty()) request.expected_hash = expected_hash;
+
+    const auto started = std::chrono::steady_clock::now();
+    auto result = downloader.download(request);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
+
+    if (!result) {
+        spdlog::error("download failed ({}): {}",
+                      syncbox::transfer::to_string(result.error().kind),
+                      result.error().message);
+        if (as_json) {
+            std::cout << nlohmann::json{
+                             {"ok", false},
+                             {"error", syncbox::transfer::to_string(result.error().kind)},
+                             {"message", result.error().message},
+                             {"status", result.error().status}}
+                             .dump(2)
+                      << '\n';
+        }
+        return result.error().kind == syncbox::transfer::DownloadFailure::NotFound ? 1 : 2;
+    }
+
+    if (as_json) {
+        std::cout << nlohmann::json{{"ok", true},
+                                    {"version_id", result->version_id},
+                                    {"path", result->path.string()},
+                                    {"content_hash", result->content_hash},
+                                    {"size_bytes", result->size_bytes},
+                                    {"replaced_existing", result->replaced_existing},
+                                    {"elapsed_ms", elapsed.count()}}
+                         .dump(2)
+                  << '\n';
+    } else {
+        spdlog::info("wrote {} ({}, verified, {} ms){}", result->path.string(),
+                     human_bytes(result->size_bytes), elapsed.count(),
+                     result->replaced_existing ? " -- replaced the existing file" : "");
+    }
+    return 0;
+}
+
 }  // namespace
 
 extern "C" void handle_signal(int) { request_stop(); }
@@ -466,7 +630,81 @@ int main(int argc, char** argv) {
     bool ping_json{false};
     ping->add_flag("--json", ping_json, "Emit the result as JSON on stdout");
 
+    // --- upload -------------------------------------------------------------
+    const std::string token_from_env = env_or_empty("SYNCBOX_ACCESS_TOKEN");
+
+    auto* upload = app.add_subcommand("upload", "Upload a file to a sync root");
+
+    std::string upload_file;
+    upload->add_option("file", upload_file, "Local file to upload")
+        ->required()
+        ->check(CLI::ExistingFile);
+
+    std::string upload_root_id;
+    upload->add_option("-r,--sync-root", upload_root_id, "Sync root id")->required();
+
+    std::string upload_as;
+    upload->add_option("--as", upload_as,
+                       "Path inside the sync root (defaults to the file's name)");
+
+    std::string upload_base;
+    upload->add_option("--base-version", upload_base,
+                       "Version this edit replaces; omit when creating the file");
+
+    std::string upload_host{"127.0.0.1"};
+    upload->add_option("--host", upload_host, "Server host")->capture_default_str();
+
+    std::uint16_t upload_port{8080};
+    upload->add_option("-p,--port", upload_port, "Server port")->capture_default_str();
+
+    std::string upload_token = token_from_env;
+    upload->add_option("--token", upload_token,
+                       "Bearer access token (default: $SYNCBOX_ACCESS_TOKEN)");
+
+    bool upload_json{false};
+    upload->add_flag("--json", upload_json, "Emit the result as JSON on stdout");
+
+    bool upload_quiet{false};
+    upload->add_flag("-q,--quiet", upload_quiet, "Suppress per-chunk progress");
+
+    // --- download -------------------------------------------------------------
+    auto* download = app.add_subcommand(
+        "download", "Download a version, verify it, and put it in place atomically");
+
+    std::string download_version;
+    download->add_option("version", download_version, "Version id to download")->required();
+
+    std::string download_to;
+    download->add_option("destination", download_to, "Where to write it")->required();
+
+    std::string download_hash;
+    download->add_option("--expect-hash", download_hash,
+                         "Refuse the file unless it hashes to this");
+
+    std::string download_host{"127.0.0.1"};
+    download->add_option("--host", download_host, "Server host")->capture_default_str();
+
+    std::uint16_t download_port{8080};
+    download->add_option("-p,--port", download_port, "Server port")->capture_default_str();
+
+    std::string download_token = token_from_env;
+    download->add_option("--token", download_token,
+                         "Bearer access token (default: $SYNCBOX_ACCESS_TOKEN)");
+
+    bool download_json{false};
+    download->add_flag("--json", download_json, "Emit the result as JSON on stdout");
+
     CLI11_PARSE(app, argc, argv);
+
+    if (*upload) {
+        return run_upload(upload_host, upload_port, upload_token, upload_root_id, upload_file,
+                          upload_as, upload_base, upload_json, upload_quiet);
+    }
+
+    if (*download) {
+        return run_download(download_host, download_port, download_token, download_version,
+                            download_to, download_hash, download_json);
+    }
 
     if (*ping) {
         return run_ping(ping_host, ping_port, ping_attempts, ping_json);
@@ -495,6 +733,7 @@ int main(int argc, char** argv) {
     spdlog::info(
         "No command given. Try 'syncbox-client scan <directory>', "
         "'syncbox-client watch <directory>', 'syncbox-client diff <a> <b>', "
-        "'syncbox-client ping <host>', or --help.");
+        "'syncbox-client ping <host>', 'syncbox-client upload <file> -r <root>', "
+        "'syncbox-client download <version> <path>', or --help.");
     return 0;
 }

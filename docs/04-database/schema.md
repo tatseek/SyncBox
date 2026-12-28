@@ -242,6 +242,17 @@ CREATE TABLE device_cursors (
 
 ---
 
+## Changes since this document was written
+
+`0002_upload_session_results.sql` adds three things to `upload_sessions`, all
+in service of making upload completion idempotent (spec 16.3, ADR-015):
+
+| Column / constraint | Why |
+|---|---|
+| `idempotency_key TEXT NULL` | With a partial unique index on `(user_id, idempotency_key)`, a replayed `POST /uploads` finds the session the first call opened instead of starting a second one against the same path. |
+| `committed_version_id UUID NULL` | The version the session produced. Set in the same statement as the status change, so a client whose "complete" call timed out can ask again and get the same answer. |
+| `CHECK (status <> 'committed' OR committed_version_id IS NOT NULL)` | A committed session that cannot say what it produced is the state the column exists to prevent. |
+
 ## Invariants worth testing
 
 These are the properties the schema cannot enforce on its own. Each should have

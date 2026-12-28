@@ -4,6 +4,8 @@ include(GoogleTest)
 
 # Unit tests -- isolated components, no network or database (spec 18.1).
 add_executable(syncbox_unit_tests
+    unit/test_blob_store.cpp
+    unit/test_chunker.cpp
     unit/test_database_error.cpp
     unit/test_event_debouncer.cpp
     unit/test_jwt.cpp
@@ -38,7 +40,8 @@ add_executable(syncbox_integration_tests
     integration/test_http_client.cpp
     integration/test_http_server.cpp
     integration/test_invariants.cpp
-    integration/test_migrations.cpp)
+    integration/test_migrations.cpp
+    integration/test_transfer.cpp)
 
 target_include_directories(syncbox_integration_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/integration)

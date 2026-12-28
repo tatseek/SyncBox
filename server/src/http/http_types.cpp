@@ -77,6 +77,21 @@ Response Response::no_content() {
     return r;
 }
 
+Response Response::file(int status, std::filesystem::path path, std::uint64_t size,
+                        std::string content_type) {
+    Response r;
+    r.status = status;
+    r.file_path = std::move(path);
+    r.file_size = size;
+    r.headers["Content-Type"] = std::move(content_type);
+    // A download is content a user uploaded. Telling the browser not to
+    // sniff it, and not to display it inline, keeps a stored HTML file from
+    // running as a page on the server's origin.
+    r.headers["X-Content-Type-Options"] = "nosniff";
+    r.headers["Content-Disposition"] = "attachment";
+    return r;
+}
+
 Response& Response::with_header(std::string name, std::string value) {
     headers[std::move(name)] = std::move(value);
     return *this;

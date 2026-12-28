@@ -341,6 +341,19 @@ DbResult<models::FileVersion> create(pqxx::work& tx, std::string_view file_id,
     }
 }
 
+DbResult<std::optional<models::FileVersion>> find_by_id(pqxx::work& tx, std::string_view id) {
+    if (!is_uuid(id)) return std::optional<models::FileVersion>{};
+    try {
+        const auto result =
+            tx.exec("SELECT " + std::string{kVersionColumns} + " FROM file_versions WHERE id = $1",
+                    pqxx::params{std::string{id}});
+        if (result.empty()) return std::optional<models::FileVersion>{};
+        return std::optional<models::FileVersion>{read_version(result[0])};
+    } catch (const pqxx::sql_error& e) {
+        return Unexpected<DbError>{from_sql(e)};
+    }
+}
+
 DbResult<std::vector<models::FileVersion>> list_for_file(pqxx::work& tx,
                                                          std::string_view file_id) {
     if (!is_uuid(file_id)) return std::vector<models::FileVersion>{};

@@ -3,9 +3,9 @@
 A cross-platform file synchronization system built with C++20. SyncBox keeps a
 selected directory consistent across multiple devices through a central server.
 
-**Status:** early development — milestone M2 (networking). The client can scan,
-watch and diff a directory; the server now answers HTTP. No synchronization is
-implemented yet.
+**Status:** early development — milestones M1–M4 complete. The client can scan,
+watch and diff a directory; the server authenticates users against PostgreSQL
+and manages devices. File transfer and the sync engine are not built yet.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -27,9 +27,13 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Reconciler | working — diffs two scans, detects renames by file identity |
 | HTTP client (Boost.Beast) | working — connection reuse, bounded retry, idempotency |
 | `syncbox-client ping` | working |
-| Database, sync engine, dashboard | not started |
-| Unit tests (GoogleTest) | 204 passing |
-| Integration tests (real sockets) | 47 passing |
+| PostgreSQL schema + migrations | working — 11 tables, checksummed, forward-only |
+| Connection pool and repositories | working — bounded, transaction-scoped |
+| Authentication (Argon2id + JWT) | working — rotation, leak detection, device revocation |
+| Device management endpoints | working |
+| File transfer, sync engine, dashboard | not started |
+| Unit tests (GoogleTest) | 247 passing |
+| Integration tests (sockets + PostgreSQL) | 97 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -41,7 +45,7 @@ added milestone by milestone and this README is updated to match.
 - **Visual Studio 2022 Build Tools** with the C++ workload (MSVC v143)
 - **CMake 3.25+** and **Ninja**
 - **vcpkg**, with the `VCPKG_ROOT` environment variable set
-- **Docker Desktop** — for PostgreSQL from milestone M3 onward
+- **Docker Desktop** — for PostgreSQL
 
 ## Building
 
@@ -50,6 +54,12 @@ added milestone by milestone and this README is updated to match.
 cmake --preset windows-debug      # first run also builds vcpkg dependencies
 cmake --build --preset windows-debug
 ctest --preset windows-debug
+```
+
+Database tests skip unless a server is configured:
+
+```powershell
+$env:SYNCBOX_TEST_DATABASE_URL = "postgresql://syncbox:...@127.0.0.1:5432/syncbox"
 ```
 
 Binaries are written to `build/windows-debug/bin/`.
@@ -145,8 +155,64 @@ Failures share a single shape:
 and nothing else: the detail is logged, never sent. See
 [ADR-010](docs/decisions/ADR-010-http-transport-and-handler-interface.md).
 
-No endpoint from specification §15 is implemented yet — those need the database
-(M3) and authentication (M4).
+Implemented so far, from specification §15:
+
+```
+POST   /api/v1/auth/register     create an account and its first device
+POST   /api/v1/auth/login        authenticate and register a device
+POST   /api/v1/auth/refresh      rotate the refresh token
+POST   /api/v1/auth/logout       revoke a refresh token
+GET    /api/v1/devices           list the caller's devices
+DELETE /api/v1/devices/{id}      revoke a device
+```
+
+Files, versions, transfers and the change feed are not built yet; their tables
+exist and are tested, but no endpoint exposes them.
+
+### Database
+
+```powershell
+cp .env.example .env            # then edit it; .env is gitignored
+docker compose -f docker/docker-compose.yml --env-file .env up -d
+syncbox-server migrate          # apply pending migrations
+syncbox-server migrate-status   # exit 0 up to date, 1 pending
+```
+
+Migrations are forward-only and checksummed. Editing one that has already been
+applied stops the server rather than silently diverging two databases that
+claim the same schema version.
+
+### Running the server
+
+```powershell
+$env:DATABASE_URL = "postgresql://syncbox:...@127.0.0.1:5432/syncbox"
+$env:SYNCBOX_JWT_SECRET = "at least 32 bytes"
+.\build\windows-release\bin\syncbox-server.exe --port 8080 --routes
+```
+
+There is deliberately no default signing key. A built-in one eventually ships,
+and every deployment carrying it has forgeable tokens, so the server refuses to
+start without `SYNCBOX_JWT_SECRET`.
+
+### What the authentication actually guarantees
+
+Passwords are Argon2id. Refresh tokens are 256 random bits, stored only as a
+SHA-256 hash — a database leak yields nothing usable. Access tokens are 15-minute
+HS256 JWTs, and every request re-checks that the device has not been revoked,
+because a JWT cannot be withdrawn once issued.
+
+Refresh tokens rotate on use. Presenting one that was already rotated means it
+leaked, and since there is no way to tell the thief from the owner, the entire
+token chain **and the device** are revoked. Other devices on the account are
+untouched, so one stolen token cannot lock a user out everywhere.
+
+A wrong password and an unknown email return the same error, and the password
+hash runs either way, so neither the response nor its timing reveals which
+addresses are registered.
+
+See [ADR-008](docs/decisions/ADR-008-authentication-and-token-lifecycle.md),
+[ADR-012](docs/decisions/ADR-012-database-access-layer.md) and
+[ADR-013](docs/decisions/ADR-013-jwt-implementation.md).
 
 ### Checking a server from the client
 

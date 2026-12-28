@@ -2,6 +2,8 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <thread>
@@ -10,54 +12,161 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
+#include "syncbox/auth/auth_service.hpp"
+#include "syncbox/auth/jwt.hpp"
+#include "syncbox/db/connection_pool.hpp"
+#include "syncbox/db/migrator.hpp"
 #include "syncbox/http/router.hpp"
 #include "syncbox/http/server.hpp"
+#include "syncbox/routes/auth_routes.hpp"
+#include "syncbox/routes/device_routes.hpp"
 #include "syncbox/routes/meta_routes.hpp"
 #include "syncbox/utilities/version.hpp"
 
 namespace {
 
 /// Set from the signal handler, so it may only be a lock-free flag: anything
-/// else (a mutex, a log call, a condition variable) is undefined behaviour
-/// there. The waiting thread polls it.
+/// else there is undefined behaviour. The main thread polls it.
 std::atomic_flag g_shutdown_requested = ATOMIC_FLAG_INIT;
 
 extern "C" void handle_signal(int) { g_shutdown_requested.test_and_set(); }
+
+/// Reads an environment variable, returning an empty string when unset.
+std::string env_or_empty(const char* name) {
+#ifdef _WIN32
+    char* buffer = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) return {};
+    std::string value{buffer};
+    std::free(buffer);
+    return value;
+#else
+    const char* value = std::getenv(name);
+    return value == nullptr ? std::string{} : std::string{value};
+#endif
+}
 
 }  // namespace
 
 int main(int argc, char** argv) {
     CLI::App app{"SyncBox synchronization server"};
     app.set_version_flag("-V,--version", std::string{syncbox::version::semantic()});
+    app.require_subcommand(0, 1);
 
-    syncbox::http::ServerConfig config;
+    syncbox::http::ServerConfig http_config;
     std::string log_level{"info"};
     bool print_routes{false};
 
-    app.add_option("-p,--port", config.port, "HTTP listen port (0 picks a free one)")
+    std::string database_url = env_or_empty("DATABASE_URL");
+    std::string jwt_secret = env_or_empty("SYNCBOX_JWT_SECRET");
+    std::string migrations_path{"migrations"};
+    std::size_t pool_size{8};
+    bool migrate_on_start{false};
+
+    app.add_option("-p,--port", http_config.port, "HTTP listen port (0 picks a free one)")
         ->capture_default_str();
-    app.add_option("-b,--bind", config.bind_address,
+    app.add_option("-b,--bind", http_config.bind_address,
                    "Address to bind; loopback by default, widen deliberately")
         ->capture_default_str();
-    app.add_option("-t,--threads", config.threads, "Worker threads (0 = hardware concurrency)")
+    app.add_option("-t,--threads", http_config.threads, "Worker threads (0 = hardware concurrency)")
         ->capture_default_str();
-    app.add_option("--max-body", config.max_body_bytes, "Maximum request body in bytes")
+    app.add_option("--database-url", database_url,
+                   "PostgreSQL connection URI (default: $DATABASE_URL)");
+    app.add_option("--pool-size", pool_size, "Database connections to hold open")
         ->capture_default_str();
+    app.add_option("--migrations", migrations_path, "Directory holding NNNN_*.sql")
+        ->capture_default_str();
+    app.add_flag("--migrate", migrate_on_start, "Apply pending migrations before serving");
     app.add_option("--log-level", log_level, "trace, debug, info, warn, error, critical")
         ->capture_default_str();
     app.add_flag("--routes", print_routes, "Print the route table at startup");
 
+    auto* migrate_command = app.add_subcommand("migrate", "Apply pending migrations and exit");
+    auto* status_command =
+        app.add_subcommand("migrate-status", "Report the schema version and exit");
+
     CLI11_PARSE(app, argc, argv);
 
-    // Logs go to stderr so stdout stays free for machine-readable output,
-    // matching the client.
     spdlog::set_default_logger(spdlog::stderr_color_mt("syncbox-server"));
     spdlog::set_level(spdlog::level::from_str(log_level));
     spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v");
 
+    if (database_url.empty()) {
+        spdlog::critical(
+            "no database configured: set DATABASE_URL or pass --database-url");
+        return 2;
+    }
+
+    syncbox::db::PoolConfig pool_config;
+    pool_config.connection_string = database_url;
+    pool_config.size = pool_size;
+
+    auto pool = syncbox::db::ConnectionPool::create(pool_config);
+    if (!pool) {
+        // The connection string may embed a password, so it is never logged.
+        spdlog::critical("cannot reach the database: {}", pool.error().message);
+        return 2;
+    }
+
+    const bool wants_migration = static_cast<bool>(*migrate_command) || migrate_on_start;
+
+    if (wants_migration || static_cast<bool>(*status_command)) {
+        auto migrations = syncbox::db::Migrator::load_from_directory(migrations_path);
+        if (!migrations) {
+            spdlog::critical("{}", migrations.error().message);
+            return 2;
+        }
+
+        if (static_cast<bool>(*status_command)) {
+            auto status = syncbox::db::Migrator::status(**pool, *migrations);
+            if (!status) {
+                spdlog::critical("{}", status.error().message);
+                return 2;
+            }
+            spdlog::info("schema version {} of {}; {} pending", status->current_version,
+                         status->available_version, status->pending.size());
+            for (int version : status->pending) spdlog::info("  pending: {:04d}", version);
+            return status->pending.empty() ? 0 : 1;
+        }
+
+        auto applied = syncbox::db::Migrator::apply(**pool, *migrations);
+        if (!applied) {
+            spdlog::critical("migration failed: {}", applied.error().message);
+            return 2;
+        }
+        if (static_cast<bool>(*migrate_command)) return 0;
+    }
+
+    // --- serving requires a signing key -------------------------------------
+    if (jwt_secret.empty()) {
+        spdlog::critical(
+            "SYNCBOX_JWT_SECRET is not set. Generate one with at least {} bytes; there is "
+            "deliberately no default, because a built-in secret makes every token forgeable.",
+            syncbox::auth::kMinimumSecretLength);
+        return 2;
+    }
+    if (jwt_secret.size() < syncbox::auth::kMinimumSecretLength) {
+        spdlog::critical("SYNCBOX_JWT_SECRET is {} bytes; at least {} are required",
+                         jwt_secret.size(), syncbox::auth::kMinimumSecretLength);
+        return 2;
+    }
+
+    syncbox::auth::AuthConfig auth_config;
+    auth_config.jwt_secret = jwt_secret;
+    auto auth_service = std::make_shared<syncbox::auth::AuthService>(*pool, auth_config);
+
     auto router = std::make_shared<syncbox::http::Router>();
     try {
-        syncbox::routes::register_meta_routes(*router);
+        syncbox::routes::MetaOptions meta;
+        // Readiness now means something: a server whose database is gone
+        // reports 503 rather than accepting work it cannot finish.
+        meta.is_ready = [pool = *pool] {
+            auto lease = pool->acquire();
+            return lease.has_value();
+        };
+        syncbox::routes::register_meta_routes(*router, std::move(meta));
+        syncbox::routes::register_auth_routes(*router, auth_service);
+        syncbox::routes::register_device_routes(*router, auth_service, *pool);
     } catch (const std::exception& e) {
         spdlog::critical("route table is invalid: {}", e.what());
         return 2;
@@ -69,7 +178,7 @@ int main(int argc, char** argv) {
 
     spdlog::info("{} starting", syncbox::version::banner());
 
-    syncbox::http::HttpServer server{config, router};
+    syncbox::http::HttpServer server{http_config, router};
     if (auto started = server.start(); !started) {
         spdlog::critical("failed to start: {}", started.error());
         return 1;
@@ -78,7 +187,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, handle_signal);
     std::signal(SIGTERM, handle_signal);
 
-    spdlog::info("ready on http://{}:{} -- press Ctrl+C to stop", config.bind_address,
+    spdlog::info("ready on http://{}:{} -- press Ctrl+C to stop", http_config.bind_address,
                  server.local_port());
 
     while (!g_shutdown_requested.test()) {
@@ -87,5 +196,6 @@ int main(int argc, char** argv) {
 
     spdlog::info("shutdown requested");
     server.stop();
+    (*pool)->close();
     return 0;
 }

@@ -26,8 +26,12 @@ dashboard/dist/
 *.sqlite
 *.sqlite3
 *.db
-storage/
-logs/
+
+# Anchored to the repository root on purpose. An unanchored "storage/" also
+# matches server/include/syncbox/storage/, which is source code, and silently
+# leaves it out of every commit.
+/storage/
+/logs/
 
 # Secrets and local config -- never commit (spec 16.4)
 .env

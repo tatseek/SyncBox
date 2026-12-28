@@ -1,6 +1,10 @@
 {
   "version": 6,
-  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "base",
@@ -16,8 +20,14 @@
       "hidden": true,
       "inherits": "base",
       "generator": "Ninja",
-      "architecture": { "value": "x64", "strategy": "external" },
-      "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-windows" },
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-windows-syncbox",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets"
+      },
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
@@ -28,7 +38,11 @@
       "name": "windows-debug",
       "displayName": "Windows x64 Debug",
       "inherits": "windows-base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-syncbox",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets"
+      }
     },
     {
       "name": "windows-release",
@@ -36,7 +50,9 @@
       "inherits": "windows-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "SYNCBOX_WARNINGS_AS_ERRORS": "ON"
+        "SYNCBOX_WARNINGS_AS_ERRORS": "ON",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-syncbox",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets"
       }
     },
     {
@@ -56,22 +72,39 @@
     }
   ],
   "buildPresets": [
-    { "name": "windows-debug", "configurePreset": "windows-debug" },
-    { "name": "windows-release", "configurePreset": "windows-release" },
-    { "name": "linux-debug", "configurePreset": "linux-debug" }
+    {
+      "name": "windows-debug",
+      "configurePreset": "windows-debug"
+    },
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release"
+    },
+    {
+      "name": "linux-debug",
+      "configurePreset": "linux-debug"
+    }
   ],
   "testPresets": [
     {
       "name": "windows-debug",
       "configurePreset": "windows-debug",
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
     },
     {
       "name": "linux-debug",
       "configurePreset": "linux-debug",
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
     }
   ]
 }

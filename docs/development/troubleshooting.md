@@ -233,6 +233,87 @@ time. The binary cache, not buildtrees, is what makes rebuilds fast.
 
 ---
 
+### libpqxx: `LNK2005 ... basic_string_view ... already defined in pqxx.lib`
+
+**Symptom.** Linking anything that uses both libpqxx and `std::string_view`
+fails with a wall of duplicate-symbol errors:
+
+```
+pqxx.lib(pqxx.dll) : error LNK2005: "public: ... basic_string_view<char>::substr(...)"
+    already defined in syncbox_server_lib.lib(url.cpp.obj)
+```
+
+`url.cpp` does not include a single libpqxx header, which is the clue.
+
+**Cause.** libpqxx 8's Windows DLL applies `PQXX_LIBEXPORT`
+(`__declspec(dllexport)`) to classes that hold `std::` members. MSVC then
+exports the implicitly instantiated std template members as real symbols in
+`pqxx.lib`. Every other object file carries its own COMDAT copies of those
+same inline functions, which the linker would normally fold -- but it cannot
+fold a COMDAT against a hard exported symbol.
+
+This is not a consumer misconfiguration. The vcpkg target already defines
+`PQXX_SHARED` correctly, so our side is compiling with `dllimport`; the
+duplicates come out of the DLL itself.
+
+**Chosen fix.** Build only libpqxx statically, via the overlay triplet in
+[`triplets/x64-windows-syncbox.cmake`](../../triplets/x64-windows-syncbox.cmake):
+
+```cmake
+set(VCPKG_LIBRARY_LINKAGE dynamic)
+if(PORT STREQUAL "libpqxx")
+    set(VCPKG_LIBRARY_LINKAGE static)
+endif()
+```
+
+Static linkage removes the dllexport entirely, so the duplicates go back to
+being ordinary COMDATs. The CRT stays dynamic, so nothing else changes.
+
+**Cost.** Changing the triplet name invalidates every vcpkg ABI hash, so all
+ports rebuild once. Afterwards the binary cache covers the new triplet and
+configures are fast again.
+
+**Alternatives rejected.**
+
+- `/FORCE:MULTIPLE`. Works, and is what most search results suggest. Rejected
+  because it applies to the whole link and would silently hide a genuine
+  duplicate-definition bug for the rest of the project's life.
+- Switching everything to `x64-windows-static`. Also fixes it, but makes the
+  CRT static too, which means `/MT` everywhere and a different set of runtime
+  problems for no benefit here.
+- Keeping pqxx out of the test binaries. Not possible: the collision is
+  between pqxx and *any* object using `std::string_view`, which includes
+  GoogleTest.
+
+### CMake: stale cache after changing the vcpkg triplet
+
+**Symptom.** After editing the triplet, configure fails with errors that do
+not match reality:
+
+```
+IMPORTED_LOCATION not set for imported target "PostgreSQL::PostgreSQL" configuration "Debug".
+Target "syncbox_shared" links to OpenSSL::Crypto but the target was not found.
+```
+
+Both libraries are installed and correct on disk.
+
+**Cause.** `CMakeCache.txt` holds `find_library` results from the previous
+triplet, pointing into `vcpkg_installed/x64-windows/`. Those paths still
+exist, so the cached entries are never re-searched, and the build ends up
+half-resolved against two different triplet trees.
+
+**Fix.** Delete the build directory and configure fresh. A triplet change is
+not an incremental change.
+
+```powershell
+Remove-Item -Recurse -Force build\windows-debug, build\windows-release
+cmake --preset windows-debug
+```
+
+This is the same class of problem as the `VCPKG_ROOT` cache issue above: when
+CMake reports that something installed is missing, suspect the cache before
+the package.
+
 ## Watch list
 
 Not yet hit, but likely. Recorded so the diagnosis is cheap if they appear.

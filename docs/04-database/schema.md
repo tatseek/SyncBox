@@ -259,6 +259,37 @@ in service of making upload completion idempotent (spec 16.3, ADR-015):
 |---|---|
 | `on_conflict TEXT NOT NULL DEFAULT 'fail' CHECK (on_conflict IN ('fail','create_copy'))` | What to do when the session's base version turns out to be stale: refuse the commit, or keep both edits by committing this one under a conflict name (ADR-016). The default preserves the behaviour every caller written before the sync engine expects. |
 
+`0004_sync_errors.sql` adds the twelfth table and one index, for the
+dashboard (FR-08, ADR-017).
+
+### sync_errors
+
+Where a client reports a failure the user needs to see. A failure that only
+reaches a client log is invisible: the device that failed may be a machine
+nobody is sitting at, and "is anything stuck?" is the main question the
+dashboard exists to answer.
+
+| Column | Notes |
+|---|---|
+| `id UUID` | Primary key. |
+| `user_id UUID NOT NULL` | Cascades from `users`. |
+| `device_id UUID NULL` | `ON DELETE SET NULL`, not cascade: a device may be revoked and removed while its errors are still worth reading. |
+| `sync_root_id UUID NULL` | Null when the failure is not about one folder. Cascades. |
+| `relative_path TEXT NULL` | Null for a pull, a scan, or an expired token — failures that name no file. |
+| `operation TEXT NOT NULL` | `upload \| download \| delete \| rename \| scan \| pull`. |
+| `kind TEXT NOT NULL` | Mirrors the client's `EngineFailure`, plus `conflict`. |
+| `message TEXT NOT NULL` | Capped at 2000 characters by a CHECK. |
+| `attempts BIGINT NOT NULL DEFAULT 1` | Bumped by the upsert; never reset while the row is open. |
+| `first_seen_at`, `last_seen_at` | A CHECK keeps `last_seen_at >= first_seen_at`. |
+| `resolved_at TIMESTAMPTZ NULL` | Set when the user dismisses it, or the client reports the same operation succeeding. |
+
+Two indexes:
+
+| Index | Why |
+|---|---|
+| `sync_errors_dedup_idx` on `(user_id, device_id, sync_root_id, relative_path, operation, kind) NULLS NOT DISTINCT WHERE resolved_at IS NULL` | The deduplication key. `NULLS NOT DISTINCT` (PostgreSQL 15+) is load-bearing: three of those columns are nullable, and under default null semantics every report with no path would be a distinct row — failing exactly where deduplication matters most. Partial on unresolved, so a dismissed error recurring opens a fresh row rather than resurrecting one the user already dealt with. |
+| `change_events_recent_idx` on `change_events (sync_root_id, created_at DESC, event_seq DESC)` | The activity feed reads newest-first across every root an account owns, which the primary key `(sync_root_id, event_seq)` cannot serve: `event_seq` orders within a root, not between them. The column order matches the keyset the query pages on (ADR-017). |
+
 ## Invariants worth testing
 
 These are the properties the schema cannot enforce on its own. Each should have

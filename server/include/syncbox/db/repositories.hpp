@@ -264,4 +264,135 @@ DbResult<Received> summary(pqxx::work& tx, std::string_view session_id);
 
 }  // namespace upload_chunks
 
+// --- client-reported failures (FR-08, migration 0004) ----------------------
+
+namespace sync_errors {
+
+/// What a client is reporting. Everything but the message identifies the
+/// error; the message is the only part a repeat may change.
+struct Report {
+    std::string user_id;
+    std::optional<std::string> device_id;
+    std::optional<std::string> sync_root_id;
+    std::optional<std::string> relative_path;
+    models::SyncOperation operation{models::SyncOperation::Upload};
+    models::SyncErrorKind kind{models::SyncErrorKind::Transport};
+    std::string message;
+};
+
+/// Records a failure, or bumps the open row that already describes it.
+///
+/// An upsert rather than an insert: a device retrying a doomed operation
+/// every few seconds would otherwise bury every other error. The returned
+/// row's `attempts` says how many times this has now happened.
+DbResult<models::SyncError> report(pqxx::work& tx, const Report& report);
+
+/// Open errors, most recently seen first. @p include_resolved folds in the
+/// history, which the dashboard offers but does not show by default.
+DbResult<std::vector<models::SyncError>> list_for_user(pqxx::work& tx, std::string_view user_id,
+                                                        bool include_resolved, int limit);
+
+DbResult<std::optional<models::SyncError>> find_by_id(pqxx::work& tx, std::string_view id);
+
+/// Marks one error resolved. False when it does not exist, is already
+/// resolved, or belongs to someone else -- the three cases a caller should
+/// treat alike, because the alternative tells a stranger that an id is real.
+DbResult<bool> resolve(pqxx::work& tx, std::string_view user_id, std::string_view id);
+
+/// Resolves every open error for a user. Returns how many. This is the
+/// dashboard's "dismiss all" after the user has fixed the underlying cause.
+DbResult<int> resolve_all(pqxx::work& tx, std::string_view user_id);
+
+/// Resolves the open error matching an operation that has now succeeded, if
+/// there is one. Returns how many were closed, which is 0 or 1.
+///
+/// This is what keeps the page honest without the user touching it: the
+/// client that reported the failure also reports the recovery.
+DbResult<int> resolve_matching(pqxx::work& tx, const Report& report);
+
+}  // namespace sync_errors
+
+// --- dashboard projections (FR-08, spec 20) --------------------------------
+//
+// These are read-only aggregates over tables the other namespaces own. They
+// live apart because they answer questions about the account as a whole,
+// and because joining in a route handler would put SQL where the HTTP is.
+
+namespace insight {
+
+/// The overview page, in one round trip.
+struct Summary {
+    std::int64_t sync_root_count{0};
+    std::int64_t device_count{0};         ///< Not revoked.
+    std::int64_t revoked_device_count{0};
+    std::int64_t file_count{0};           ///< Active files; directories excluded.
+    std::int64_t directory_count{0};
+    std::int64_t deleted_file_count{0};   ///< Tombstones; they still cost a row.
+    std::int64_t version_count{0};
+
+    /// Bytes this user's content actually occupies: the sum over distinct
+    /// blobs, not over versions. Two versions of the same content, and two
+    /// files with the same content, are stored once and counted once
+    /// (ADR-009).
+    std::int64_t stored_bytes{0};
+
+    /// What the versions would occupy with no deduplication. The pair makes
+    /// the saving visible, which is the only reason the dashboard shows
+    /// either number.
+    std::int64_t logical_bytes{0};
+
+    std::int64_t open_error_count{0};
+    std::optional<models::UnixSeconds> last_change_at;
+};
+
+DbResult<Summary> summarize(pqxx::work& tx, std::string_view user_id);
+
+/// One line of the activity page: a change event, with the names a human
+/// needs to read it.
+struct ActivityEntry {
+    models::ChangeEvent event;
+    std::string sync_root_name;
+
+    /// Null for a rename or delete, which create no version and so name no
+    /// device. The feed records what happened, not who asked for it.
+    std::optional<std::string> device_id;
+    std::optional<std::string> device_name;
+    std::optional<std::int64_t> size_bytes;
+    std::optional<std::string> content_hash;
+};
+
+/// Where a page of activity ended, so the next call can continue exactly.
+///
+/// Three parts because `event_seq` is per-root and `created_at` can tie:
+/// neither alone orders events across an account's roots, and a cursor that
+/// does not order totally will either skip a row or repeat one.
+struct ActivityCursor {
+    /// Microseconds, not the seconds used elsewhere, because that is the
+    /// resolution PostgreSQL stores. Rounding the boundary row's timestamp
+    /// to a second would place it on the wrong side of the comparison and
+    /// drop up to a second of history at every page break.
+    std::int64_t created_at_micros{0};
+    std::string sync_root_id;
+    std::int64_t event_seq{0};
+};
+
+struct ActivityPage {
+    std::vector<ActivityEntry> entries;
+    std::optional<ActivityCursor> next;  ///< Absent at the end of history.
+};
+
+inline constexpr int kMaxActivityLimit = 200;
+inline constexpr int kDefaultActivityLimit = 50;
+
+/// Newest first, across every sync root the user owns.
+///
+/// @p before continues a previous page; nullopt starts at the newest event.
+/// @p sync_root_id narrows to one root, which is how the files page shows
+/// "recent activity here".
+DbResult<ActivityPage> activity(pqxx::work& tx, std::string_view user_id,
+                                std::optional<std::string_view> sync_root_id,
+                                std::optional<ActivityCursor> before, int limit);
+
+}  // namespace insight
+
 }  // namespace syncbox::db

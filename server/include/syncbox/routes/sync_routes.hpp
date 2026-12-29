@@ -18,6 +18,7 @@ namespace syncbox::routes {
 ///   GET    /api/v1/files?sync_root_id=
 ///   GET    /api/v1/files/{fileId}
 ///   GET    /api/v1/files/{fileId}/versions
+///   POST   /api/v1/files/{fileId}/restore
 ///   DELETE /api/v1/files/{fileId}
 ///
 /// `/sync/commit` carries renames and deletions. A content change is not

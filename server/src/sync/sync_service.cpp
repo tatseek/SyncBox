@@ -32,6 +32,8 @@ std::string_view to_string(SyncFailure failure) {
         case SyncFailure::InvalidCursor:  return "invalid_cursor";
         case SyncFailure::StalePath:      return "stale_path";
         case SyncFailure::PathConflict:   return "path_conflict";
+        case SyncFailure::NoSuchVersion:  return "no_such_version";
+        case SyncFailure::AlreadyCurrent: return "already_current";
         case SyncFailure::Internal:       return "internal";
     }
     return "internal";
@@ -330,6 +332,111 @@ Expected<std::vector<models::FileVersion>, SyncFailure> SyncService::list_versio
     tx.commit();
 
     return *versions;
+}
+
+Expected<SyncService::RestoreResult, SyncFailure> SyncService::restore(
+    std::string_view user_id, std::string_view device_id, std::string_view file_id,
+    std::string_view version_id) {
+    RestoreResult result;
+    SyncFailure failure = SyncFailure::Internal;
+    bool mapped = false;
+
+    auto fail_with = [&](SyncFailure which, const char* why) {
+        failure = which;
+        mapped = true;
+        return syncbox::Unexpected<db::DbError>{db::DbError{db::DbErrorKind::NotFound, why, {}}};
+    };
+
+    auto committed = db::with_transaction(*impl_->pool, [&](pqxx::work& tx) -> db::DbResult<void> {
+        result = RestoreResult{};
+        mapped = false;
+
+        auto owned = impl_->owned_file(tx, user_id, file_id);
+        if (!owned) return fail_with(owned.error(), "no such file");
+
+        const auto& [file, root] = *owned;
+        if (file.is_deleted) {
+            // Undeleting is a different operation: it has to prove the path
+            // is still free, which restore does not do. Refusing is better
+            // than resurrecting a file onto a path something else now owns.
+            return fail_with(SyncFailure::NoSuchFile, "the file is deleted");
+        }
+        if (file.entry_type != models::EntryType::File) {
+            return fail_with(SyncFailure::NoSuchVersion, "a directory has no versions");
+        }
+
+        auto source = db::file_versions::find_by_id(tx, version_id);
+        if (!source) return syncbox::Unexpected<db::DbError>{source.error()};
+
+        // The version must belong to THIS file. Without that check a caller
+        // could name any version id it owns and graft another file's
+        // content onto this path.
+        if (!*source || (*source)->file_id != file.id) {
+            return fail_with(SyncFailure::NoSuchVersion, "no such version of this file");
+        }
+        if (file.current_version_id && *file.current_version_id == (*source)->id) {
+            return fail_with(SyncFailure::AlreadyCurrent, "that version is already current");
+        }
+
+        // The new version's base is the current one, not the one being
+        // restored: this is an ordinary append on top of history, and
+        // claiming the old version as the base would fail the stale check
+        // exactly as a conflicting upload should.
+        auto made = db::file_versions::create(tx, file.id, std::string{user_id},
+                                              (*source)->content_hash, (*source)->size_bytes,
+                                              std::string{device_id}, file.current_version_id);
+        if (!made) {
+            if (made.error().kind == db::DbErrorKind::Conflict) {
+                // Someone committed between the read and the write.
+                return fail_with(SyncFailure::StalePath, "the file changed during the restore");
+            }
+            return syncbox::Unexpected<db::DbError>{made.error()};
+        }
+        result.version = *made;
+
+        // One reference per version row, as everywhere else. The blob is
+        // already stored -- that is the whole point -- so this is the only
+        // cost of a restore (ADR-009).
+        auto bumped = db::blobs::increment_refcount(tx, user_id, (*source)->content_hash);
+        if (!bumped) return syncbox::Unexpected<db::DbError>{bumped.error()};
+
+        auto reloaded = db::files::find_by_id(tx, file.id);
+        if (!reloaded || !*reloaded) {
+            return syncbox::Unexpected<db::DbError>{
+                db::DbError{db::DbErrorKind::Query, "the restored file vanished", {}}};
+        }
+        result.file = **reloaded;
+
+        // Last, so the row lock it takes is released by this commit and
+        // devices read the restore in the order it happened (ADR-006).
+        auto seq = db::sync_roots::allocate_event_seq(tx, root.id);
+        if (!seq) return syncbox::Unexpected<db::DbError>{seq.error()};
+        result.event_seq = *seq;
+
+        models::ChangeEvent event;
+        event.sync_root_id = root.id;
+        event.event_seq = *seq;
+        event.file_id = file.id;
+        event.version_id = result.version.id;
+
+        // An update, not a kind of its own. To every other device this is
+        // new content at a known path, which is exactly what an update is;
+        // a `restore` event type would mean teaching every client a fourth
+        // way to do what it already does.
+        event.event_type = models::ChangeEventType::Update;
+        event.path = file.relative_path;
+
+        auto appended = db::change_events::append(tx, event);
+        if (!appended) return syncbox::Unexpected<db::DbError>{appended.error()};
+        return {};
+    });
+
+    if (!committed) {
+        if (mapped) return Unexpected<SyncFailure>{failure};
+        spdlog::error("restore failed: {}", committed.error().message);
+        return Unexpected<SyncFailure>{from_db(committed.error())};
+    }
+    return result;
 }
 
 }  // namespace syncbox::sync

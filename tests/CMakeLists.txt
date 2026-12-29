@@ -40,6 +40,7 @@ gtest_discover_tests(syncbox_unit_tests
 add_executable(syncbox_integration_tests
     integration/test_auth.cpp
     integration/test_http_client.cpp
+    integration/test_dashboard_api.cpp
     integration/test_http_server.cpp
     integration/test_invariants.cpp
     integration/test_migrations.cpp

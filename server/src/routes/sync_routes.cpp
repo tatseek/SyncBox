@@ -28,6 +28,10 @@ http::Problem to_problem(SyncFailure failure) {
                 "the file moved or was deleted by another device; fetch it and try again");
         case SyncFailure::PathConflict:
             return http::conflict("something already occupies the destination path");
+        case SyncFailure::NoSuchVersion:
+            return http::not_found("no such version of this file");
+        case SyncFailure::AlreadyCurrent:
+            return http::conflict("that version is already the current one");
         case SyncFailure::Internal:
             return http::internal_error();
     }
@@ -239,6 +243,29 @@ void register_sync_routes(http::Router& router, std::shared_ptr<auth::AuthServic
 
         return http::Response::json(200, nlohmann::json{{"file_id", file_id},
                                                         {"versions", std::move(items)}});
+    });
+
+    router.post("/api/v1/files/{fileId}/restore", [auth, sync](const http::Request& request) {
+        const auto principal = require_auth(*auth, request);
+        const std::string file_id = require_file_id(request);
+        const auto body = parse_json_object(request);
+
+        const std::string version_id = require_string(body, "version_id", 64);
+        if (!is_uuid(version_id)) {
+            throw http::HttpError{http::not_found("no such version of this file")};
+        }
+
+        auto result = sync->restore(principal.user_id, principal.device_id, file_id, version_id);
+        if (!result) fail(result.error());
+
+        // The new version, the file, and where the restore lands in the
+        // feed. A dashboard needs the first to show what it did; a client
+        // watching the feed needs the last to know it has already seen it.
+        return http::Response::json(200, nlohmann::json{
+                                             {"file", file_json(result->file)},
+                                             {"version", version_json(result->version)},
+                                             {"event_seq", result->event_seq},
+                                         });
     });
 
     router.del("/api/v1/files/{fileId}", [auth, sync](const http::Request& request) {

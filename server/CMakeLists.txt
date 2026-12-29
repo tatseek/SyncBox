@@ -9,6 +9,7 @@ add_library(syncbox_server_lib STATIC
     src/db/migrator.cpp
     src/db/repo_content.cpp
     src/db/repo_identity.cpp
+    src/db/repo_insight.cpp
     src/db/repo_sync.cpp
     src/db/repo_transfer.cpp
     src/http/http_types.cpp
@@ -16,10 +17,12 @@ add_library(syncbox_server_lib STATIC
     src/http/router.cpp
     src/http/server.cpp
     src/http/url.cpp
+    src/insight/insight_service.cpp
     src/models/entities.cpp
     src/models/uuid.cpp
     src/routes/auth_routes.cpp
     src/routes/device_routes.cpp
+    src/routes/insight_routes.cpp
     src/routes/meta_routes.cpp
     src/routes/support.cpp
     src/routes/sync_root_routes.cpp

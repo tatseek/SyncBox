@@ -30,6 +30,8 @@ enum class SyncFailure : std::uint8_t {
     InvalidCursor,
     StalePath,       ///< Another device moved or deleted it first (ADR-007).
     PathConflict,    ///< Something already occupies the destination.
+    NoSuchVersion,   ///< Unknown, or belongs to a different file.
+    AlreadyCurrent,  ///< Restoring the version the file already has.
     Internal,
 };
 
@@ -118,6 +120,32 @@ public:
 
     [[nodiscard]] Expected<std::vector<models::FileVersion>, SyncFailure> list_versions(
         std::string_view user_id, std::string_view file_id);
+
+    /// What a restore produced.
+    struct RestoreResult {
+        models::FileRecord file;
+        models::FileVersion version;  ///< The NEW version, not the one restored from.
+        std::int64_t event_seq{0};
+    };
+
+    /// Makes an older version current again (FR-08).
+    ///
+    /// This appends rather than rewinds: a new version is created carrying
+    /// the old content, and the versions in between are kept. Deleting them
+    /// would make "restore" a destructive operation offered one click away
+    /// from a history page, and an accidental restore would be the one kind
+    /// of mistake this system could not undo.
+    ///
+    /// No bytes move. The old version's blob is still stored and still
+    /// referenced, so restoring is a metadata commit and costs one more
+    /// reference, not one more copy (ADR-009).
+    ///
+    /// @p device_id is recorded as the author, so the activity feed can say
+    /// which session did it.
+    [[nodiscard]] Expected<RestoreResult, SyncFailure> restore(std::string_view user_id,
+                                                                std::string_view device_id,
+                                                                std::string_view file_id,
+                                                                std::string_view version_id);
 
 private:
     struct Impl;

@@ -160,4 +160,47 @@ struct ChangeEvent {
     UnixSeconds created_at{0};
 };
 
+/// What a client was doing when it failed (migration 0004).
+enum class SyncOperation { Upload, Download, Delete, Rename, Scan, Pull };
+
+std::string_view to_string(SyncOperation operation);
+std::optional<SyncOperation> sync_operation_from_string(std::string_view text);
+
+/// Why it failed. Mirrors the client's `sync::EngineFailure`, plus Conflict,
+/// which is not an engine failure but is still something the user may want
+/// to see on the dashboard.
+enum class SyncErrorKind {
+    Configuration,
+    Unauthorized,
+    Transport,
+    Protocol,
+    LocalIo,
+    StateStore,
+    Conflict,
+};
+
+std::string_view to_string(SyncErrorKind kind);
+std::optional<SyncErrorKind> sync_error_kind_from_string(std::string_view text);
+
+/// One client-reported failure (FR-08).
+///
+/// Deduplicated while open: a device retrying a doomed upload bumps
+/// `attempts` rather than writing another row, so the page stays readable.
+struct SyncError {
+    std::string id;
+    std::string user_id;
+    std::optional<std::string> device_id;
+    std::optional<std::string> sync_root_id;
+    std::optional<std::string> relative_path;
+    SyncOperation operation{SyncOperation::Upload};
+    SyncErrorKind kind{SyncErrorKind::Transport};
+    std::string message;
+    std::int64_t attempts{1};
+    UnixSeconds first_seen_at{0};
+    UnixSeconds last_seen_at{0};
+    std::optional<UnixSeconds> resolved_at;
+
+    [[nodiscard]] bool resolved() const noexcept { return resolved_at.has_value(); }
+};
+
 }  // namespace syncbox::models

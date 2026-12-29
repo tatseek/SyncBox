@@ -9,6 +9,7 @@ Naming: `NNNN_short_description.sql`, applied in ascending order.
 |---|---|
 | `0001_initial_schema.sql` | The eleven tables, constraints and indexes described in [../docs/04-database/schema.md](../docs/04-database/schema.md), consolidating ADR-005 through ADR-009. |
 | `0002_upload_session_results.sql` | Records what an upload session produced, so completing it twice returns one version rather than creating two (ADR-015). |
+| `0003_upload_conflict_policy.sql` | Lets a session say what to do when its base turns out to be stale: refuse, or keep both copies (ADR-016). |
 
 ## Rules
 

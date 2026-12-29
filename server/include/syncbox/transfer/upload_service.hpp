@@ -63,6 +63,18 @@ struct TransferConfig {
     std::chrono::seconds session_ttl{std::chrono::hours{24}};
 };
 
+/// What to do when the base version turns out to be stale.
+enum class ConflictPolicy : std::uint8_t {
+    /// Refuse with StaleBase and change nothing. The caller decides.
+    Fail,
+
+    /// Preserve both (spec 13.5): commit the content to a deterministic
+    /// conflict path beside the original, leaving the other device's version
+    /// in place. The sync engine uses this, because it has no user to ask
+    /// and discarding either side would lose work.
+    CreateCopy,
+};
+
 /// What a client asked to upload.
 struct CreateUploadRequest {
     std::string user_id;
@@ -73,6 +85,12 @@ struct CreateUploadRequest {
     std::string content_hash;
     std::optional<std::string> base_version_id;
     std::optional<std::string> idempotency_key;
+
+    ConflictPolicy on_conflict{ConflictPolicy::Fail};
+
+    /// Used to name a conflict copy. The device's own name, as the user sees
+    /// it in their device list, so the copy says who made it.
+    std::string device_label;
 };
 
 /// Where an upload stands. The same shape answers create, chunk and progress,
@@ -91,6 +109,12 @@ struct UploadProgress {
     /// True when the content was already stored for this user and no chunk
     /// was ever uploaded (ADR-009).
     bool deduplicated{false};
+
+    /// Set when the commit lost a race and the content was preserved
+    /// elsewhere. Holds the path actually written, which is NOT the path the
+    /// client asked for -- a client that ignores this field will think its
+    /// edit landed where it meant it to.
+    std::optional<std::string> conflict_path;
 };
 
 /// Orchestrates uploads. One instance, shared by every request.

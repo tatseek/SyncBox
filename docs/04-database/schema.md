@@ -253,6 +253,12 @@ in service of making upload completion idempotent (spec 16.3, ADR-015):
 | `committed_version_id UUID NULL` | The version the session produced. Set in the same statement as the status change, so a client whose "complete" call timed out can ask again and get the same answer. |
 | `CHECK (status <> 'committed' OR committed_version_id IS NOT NULL)` | A committed session that cannot say what it produced is the state the column exists to prevent. |
 
+`0003_upload_conflict_policy.sql` adds one more:
+
+| Column / constraint | Why |
+|---|---|
+| `on_conflict TEXT NOT NULL DEFAULT 'fail' CHECK (on_conflict IN ('fail','create_copy'))` | What to do when the session's base version turns out to be stale: refuse the commit, or keep both edits by committing this one under a conflict name (ADR-016). The default preserves the behaviour every caller written before the sync engine expects. |
+
 ## Invariants worth testing
 
 These are the properties the schema cannot enforce on its own. Each should have

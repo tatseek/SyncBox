@@ -22,8 +22,10 @@
 #include "syncbox/routes/device_routes.hpp"
 #include "syncbox/routes/meta_routes.hpp"
 #include "syncbox/routes/sync_root_routes.hpp"
+#include "syncbox/routes/sync_routes.hpp"
 #include "syncbox/routes/transfer_routes.hpp"
 #include "syncbox/storage/blob_store.hpp"
+#include "syncbox/sync/sync_service.hpp"
 #include "syncbox/transfer/upload_service.hpp"
 #include "syncbox/utilities/version.hpp"
 
@@ -199,6 +201,7 @@ int main(int argc, char** argv) {
     auto auth_service = std::make_shared<syncbox::auth::AuthService>(*pool, auth_config);
     auto upload_service =
         std::make_shared<syncbox::transfer::UploadService>(*pool, store, transfer_config);
+    auto sync_service = std::make_shared<syncbox::sync::SyncService>(*pool);
 
     // Sweep once at startup: a crash mid-upload leaves scratch directories
     // that nothing else will ever claim.
@@ -220,6 +223,7 @@ int main(int argc, char** argv) {
         syncbox::routes::register_device_routes(*router, auth_service, *pool);
         syncbox::routes::register_sync_root_routes(*router, auth_service, *pool);
         syncbox::routes::register_transfer_routes(*router, auth_service, upload_service);
+        syncbox::routes::register_sync_routes(*router, auth_service, sync_service);
     } catch (const std::exception& e) {
         spdlog::critical("route table is invalid: {}", e.what());
         return 2;

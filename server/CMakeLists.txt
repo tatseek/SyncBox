@@ -23,8 +23,10 @@ add_library(syncbox_server_lib STATIC
     src/routes/meta_routes.cpp
     src/routes/support.cpp
     src/routes/sync_root_routes.cpp
+    src/routes/sync_routes.cpp
     src/routes/transfer_routes.cpp
     src/storage/blob_store.cpp
+    src/sync/sync_service.cpp
     src/transfer/upload_service.cpp)
 add_library(syncbox::server_lib ALIAS syncbox_server_lib)
 

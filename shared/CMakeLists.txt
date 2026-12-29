@@ -1,4 +1,5 @@
 add_library(syncbox_shared STATIC
+    src/conflict_name.cpp
     src/header_map.cpp
     src/relative_path.cpp
     src/sha256.cpp

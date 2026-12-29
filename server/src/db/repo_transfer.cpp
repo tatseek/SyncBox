@@ -18,7 +18,7 @@ constexpr const char* kSessionColumns =
     "id, user_id, device_id, file_id, sync_root_id, relative_path, base_version_id, "
     "expected_size, expected_hash, chunk_size, chunk_count, status, idempotency_key, "
     "committed_version_id, extract(epoch from created_at)::bigint, "
-    "extract(epoch from expires_at)::bigint";
+    "extract(epoch from expires_at)::bigint, on_conflict";
 
 template <typename Row>
 models::UploadSession read_session(const Row& row) {
@@ -40,6 +40,7 @@ models::UploadSession read_session(const Row& row) {
     if (!row[13].is_null()) session.committed_version_id = row[13].template as<std::string>();
     session.created_at = row[14].is_null() ? 0 : row[14].template as<models::UnixSeconds>();
     session.expires_at = row[15].is_null() ? 0 : row[15].template as<models::UnixSeconds>();
+    session.on_conflict = row[16].template as<std::string>();
     return session;
 }
 
@@ -52,8 +53,9 @@ DbResult<models::UploadSession> create(pqxx::work& tx, const models::UploadSessi
         const auto result = tx.exec(
             "INSERT INTO upload_sessions (id, user_id, device_id, file_id, sync_root_id, "
             "    relative_path, base_version_id, expected_size, expected_hash, chunk_size, "
-            "    chunk_count, status, idempotency_key, expires_at) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, to_timestamp($14::bigint)) "
+            "    chunk_count, status, idempotency_key, expires_at, on_conflict) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, "
+            "        to_timestamp($14::bigint), $15) "
             "RETURNING " +
                 std::string{kSessionColumns},
             pqxx::params{session.id, session.user_id, session.device_id, session.file_id,
@@ -61,7 +63,7 @@ DbResult<models::UploadSession> create(pqxx::work& tx, const models::UploadSessi
                          session.expected_size, session.expected_hash, session.chunk_size,
                          session.chunk_count, std::string{models::to_string(session.status)},
                          session.idempotency_key,
-                         static_cast<std::int64_t>(session.expires_at)});
+                         static_cast<std::int64_t>(session.expires_at), session.on_conflict});
         return read_session(result.one_row());
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};

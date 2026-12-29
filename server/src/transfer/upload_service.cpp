@@ -8,6 +8,7 @@
 #include <spdlog/spdlog.h>
 
 #include "syncbox/db/repositories.hpp"
+#include "syncbox/models/conflict_name.hpp"
 #include "syncbox/models/relative_path.hpp"
 #include "syncbox/models/uuid.hpp"
 #include "syncbox/utilities/sha256.hpp"
@@ -207,6 +208,9 @@ Expected<UploadProgress, TransferFailure> UploadService::create(
             session.chunk_size = static_cast<std::int32_t>(impl.config.chunk_size);
             session.chunk_count = chunk_count_for(request.size_bytes);
             session.status = models::UploadStatus::Open;
+            session.on_conflict = request.on_conflict == ConflictPolicy::CreateCopy
+                                      ? "create_copy"
+                                      : "fail";
             session.idempotency_key = request.idempotency_key;
             session.expires_at = impl.now() + impl.config.session_ttl.count();
 
@@ -460,13 +464,17 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
     models::FileVersion version;
     std::string file_id;
     bool created_file = false;
+    std::optional<std::string> conflict_path;
     TransferFailure failure = TransferFailure::Internal;
+
+    const bool preserve_both = session.on_conflict == "create_copy";
 
     auto committed = db::with_transaction(*impl.pool, [&](pqxx::work& tx) -> db::DbResult<void> {
         // Reset: with_transaction may run this more than once.
         version = models::FileVersion{};
         file_id.clear();
         created_file = false;
+        conflict_path.reset();
 
         auto ensured = db::blobs::ensure(tx, session.user_id, session.expected_hash,
                                          static_cast<std::int64_t>(stored_size), *key);
@@ -499,9 +507,67 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
             created_file = true;
         }
 
+        std::string target_path = session.relative_path;
+
         auto made_version = db::file_versions::create(
             tx, file_id, session.user_id, session.expected_hash,
             static_cast<std::int64_t>(stored_size), session.device_id, session.base_version_id);
+
+        if (!made_version && made_version.error().kind == db::DbErrorKind::Conflict &&
+            preserve_both) {
+            // Preserve both (spec 13.5). Another device committed first;
+            // rather than discard a transfer that already succeeded, the
+            // content goes to a deterministic path beside the original and
+            // the user is left with two files to reconcile.
+            //
+            // Nothing is rolled back here: the conflict was detected by this
+            // service's own comparison, not by a failed SQL statement, so the
+            // transaction is still usable.
+            auto original = models::RelativePath::make(session.relative_path);
+            if (!original) {
+                failure = TransferFailure::InvalidPath;
+                return syncbox::Unexpected<db::DbError>{db::DbError{
+                    db::DbErrorKind::Integrity, "the session holds an invalid path", {}}};
+            }
+
+            std::string label;
+            if (auto device = db::devices::find_by_id(tx, session.device_id); device && *device) {
+                label = (*device)->device_name;
+            }
+
+            auto copy_path = models::make_conflict_path(*original, label, session.expected_hash,
+                                                        session.device_id);
+            if (!copy_path) {
+                failure = TransferFailure::InvalidPath;
+                return syncbox::Unexpected<db::DbError>{db::DbError{
+                    db::DbErrorKind::Integrity, "cannot name a conflict copy", {}}};
+            }
+
+            auto existing_copy =
+                db::files::find_active_by_path(tx, session.sync_root_id, copy_path->display());
+            if (!existing_copy) return syncbox::Unexpected<db::DbError>{existing_copy.error()};
+
+            std::optional<std::string> copy_base;
+            if (*existing_copy) {
+                file_id = (*existing_copy)->id;
+                copy_base = (*existing_copy)->current_version_id;
+                created_file = false;
+            } else {
+                auto made = db::files::create(tx, session.sync_root_id, copy_path->display(),
+                                              models::EntryType::File);
+                if (!made) return syncbox::Unexpected<db::DbError>{made.error()};
+                file_id = made->id;
+                created_file = true;
+            }
+
+            made_version = db::file_versions::create(
+                tx, file_id, session.user_id, session.expected_hash,
+                static_cast<std::int64_t>(stored_size), session.device_id, copy_base);
+
+            target_path = copy_path->display();
+            conflict_path = target_path;
+        }
+
         if (!made_version) {
             if (made_version.error().kind == db::DbErrorKind::Conflict) {
                 failure = TransferFailure::StaleBase;
@@ -532,7 +598,7 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
         event.version_id = version.id;
         event.event_type =
             created_file ? models::ChangeEventType::Create : models::ChangeEventType::Update;
-        event.path = session.relative_path;
+        event.path = target_path;
 
         auto appended = db::change_events::append(tx, event);
         if (!appended) return syncbox::Unexpected<db::DbError>{appended.error()};
@@ -555,8 +621,13 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
                      cleaned.error().message);
     }
 
+    if (conflict_path) {
+        spdlog::info("upload {} lost a race on {} and was preserved as {}", session.id,
+                     session.relative_path, *conflict_path);
+    }
     spdlog::info("upload {} committed as version {} of {} ({} bytes{})", session.id, version.id,
-                 session.relative_path, stored_size, already_stored ? ", deduplicated" : "");
+                 conflict_path.value_or(session.relative_path), stored_size,
+                 already_stored ? ", deduplicated" : "");
 
     auto lease = impl.pool->acquire();
     if (!lease) return Unexpected<TransferFailure>{TransferFailure::Internal};
@@ -569,6 +640,7 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
     tx.commit();
 
     described->deduplicated = already_stored;
+    described->conflict_path = conflict_path;
     return described;
 }
 

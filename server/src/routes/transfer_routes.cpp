@@ -98,6 +98,9 @@ nlohmann::json progress_json(const UploadProgress& progress) {
     if (session.base_version_id) json["base_version_id"] = *session.base_version_id;
     if (session.file_id) json["file_id"] = *session.file_id;
     if (progress.version) json["version"] = version_json(*progress.version);
+    // Present only when the commit lost a race. A client that ignores it
+    // will believe its edit landed at the path it asked for.
+    if (progress.conflict_path) json["conflict_path"] = *progress.conflict_path;
     return json;
 }
 
@@ -160,6 +163,17 @@ void register_transfer_routes(http::Router& router, std::shared_ptr<auth::AuthSe
         // The header is the idempotency key (spec 17.3): a replayed create
         // returns the session the first call opened instead of a second one.
         create.idempotency_key = header_value(request, "Idempotency-Key");
+
+        // Defaults to refusing, which is what every caller before the sync
+        // engine expected. Only a caller that says so gets preserve-both.
+        const std::string policy = optional_string(body, "on_conflict", "fail", 16);
+        if (policy == "create_copy") {
+            create.on_conflict = transfer::ConflictPolicy::CreateCopy;
+        } else if (policy != "fail") {
+            throw http::HttpError{http::unprocessable(
+                "on_conflict must be \"fail\" or \"create_copy\"",
+                nlohmann::json{{"field", "on_conflict"}})};
+        }
 
         auto result = uploads->create(create);
         if (!result) fail(result.error());

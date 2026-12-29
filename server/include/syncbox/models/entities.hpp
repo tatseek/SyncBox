@@ -122,6 +122,12 @@ struct UploadSession {
     std::int32_t chunk_size{0};  ///< Server-chosen; the client does not get to pick.
     std::int32_t chunk_count{0};
     UploadStatus status{UploadStatus::Open};
+
+    /// "fail" or "create_copy"; see migration 0003. Kept as text rather than
+    /// an enum because this struct mirrors a row, and the policy enum lives
+    /// with the service that acts on it.
+    std::string on_conflict{"fail"};
+
     std::optional<std::string> idempotency_key;
     std::optional<std::string> committed_version_id;
     UnixSeconds created_at{0};

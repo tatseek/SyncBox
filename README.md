@@ -3,11 +3,11 @@
 A cross-platform file synchronization system built with C++20. SyncBox keeps a
 selected directory consistent across multiple devices through a central server.
 
-**Status:** early development — milestones M1–M5 complete. The client can scan,
-watch and diff a directory, and upload and download files in verified chunks;
-the server authenticates users against PostgreSQL, stores content in a
-deduplicated blob store, and versions it. The sync engine that ties the two
-together is not built yet.
+**Status:** early development — milestones M1–M6 complete. Two directories on
+two machines now stay in step through the server: creates, edits, deletes and
+renames travel both ways, concurrent edits keep both sides, and work in flight
+survives a restart. What is missing is live push (the `/events` WebSocket), the
+dashboard, and platform support beyond Windows.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -37,9 +37,14 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Content-addressed blob store with per-user dedup | working |
 | Streaming download with verify-then-rename | working |
 | `syncbox-client upload` / `download` | working |
-| Sync engine, change-feed endpoints, dashboard | not started |
-| Unit tests (GoogleTest) | 282 passing |
-| Integration tests (sockets + PostgreSQL) | 129 passing |
+| Change feed, cursors, metadata commits (`/sync/*`) | working |
+| Client state database (SQLite) and durable operation queue | working |
+| Sync engine (pull, reconcile, push) | working — see "Synchronizing a directory" |
+| `syncbox-client sync` | working |
+| Conflict handling (preserve both copies) | working |
+| Live push (`/events` WebSocket), dashboard | not started |
+| Unit tests (GoogleTest) | 327 passing |
+| Integration tests (sockets + PostgreSQL) | 176 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -278,6 +283,46 @@ storage/tmp/uploads/<session-uuid>/000000.part
 
 Every component of that path is a UUID the server generated or a digest it
 computed. A user-supplied path never reaches the filesystem on the server.
+
+### Synchronizing a directory
+
+```powershell
+$env:SYNCBOX_ACCESS_TOKEN = "<token from /auth/login>"
+
+# One pass, then exit. Useful in a script, and the easiest thing to read.
+syncbox-client sync D:\work --sync-root-id <root-uuid> --port 8080 --once --json
+
+# Keep going until Ctrl+C.
+syncbox-client sync D:\work --sync-root-id <root-uuid> --port 8080
+```
+
+A pass is always **pull, then reconcile, then push**:
+
+1. Read the change feed from this device's cursor and apply each event —
+   download a new version, move a renamed file, remove a deleted one — then
+   acknowledge exactly what was applied.
+2. Scan the directory and diff it against what the client last recorded,
+   producing creates, edits, deletes and renames.
+3. Queue each as a durable operation and drain the queue.
+
+Pulling first is not an optimization: it means a local edit is committed
+against the newest version the client has seen, so an ordinary edit is an
+ordinary edit rather than a conflict.
+
+Exit codes: `0` everything applied, `1` the pass ran but some operation failed,
+`2` it could not start (no token, bad root, rejected credentials).
+
+Client state lives in `<root>/.syncbox/state.db`, a SQLite database holding the
+known files, the durable operation queue, resumable transfer state and the
+device's cursor. No tokens or passwords are stored in it. The scanner ignores
+`.syncbox`, so the client never synchronizes its own state.
+
+**When two devices edit the same file**, both edits are kept. The loser's
+content is written beside the winner's as
+`report (conflict laptop 3f9a1c22).txt` and replicated to every device, so no
+edit is ever discarded in the name of convergence. Pass `--fail-on-conflict` to
+park the change instead and decide by hand. See
+[ADR-016](docs/decisions/ADR-016-client-sync-engine.md).
 
 ### Checking a server from the client
 

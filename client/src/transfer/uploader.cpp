@@ -90,6 +90,7 @@ Expected<UploadOutcome, UploadError> Uploader::upload(const UploadRequest& reque
         {"content_hash", *hashed},
     };
     if (request.base_version_id) body["base_version_id"] = *request.base_version_id;
+    if (request.preserve_both) body["on_conflict"] = "create_copy";
 
     // The key defaults to the content and destination, so an interrupted
     // upload replayed from a cold start finds its own earlier session rather
@@ -208,6 +209,9 @@ Expected<UploadOutcome, UploadError> Uploader::upload(const UploadRequest& reque
     outcome.version_id = version.value("id", std::string{});
     outcome.file_id = version.value("file_id", std::string{});
     outcome.deduplicated = final_json->value("deduplicated", outcome.deduplicated);
+    if (final_json->contains("conflict_path")) {
+        outcome.conflict_path = (*final_json)["conflict_path"].get<std::string>();
+    }
 
     return outcome;
 }

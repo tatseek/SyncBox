@@ -18,6 +18,8 @@
 #include "syncbox/net/http_client.hpp"
 #include "syncbox/sync/reconciler.hpp"
 #include "syncbox/transfer/downloader.hpp"
+#include "syncbox/state/local_store.hpp"
+#include "syncbox/sync/engine.hpp"
 #include "syncbox/transfer/uploader.hpp"
 #include "syncbox/utilities/version.hpp"
 #include "syncbox/watcher/event_debouncer.hpp"
@@ -525,9 +527,136 @@ int run_download(const std::string& host, std::uint16_t port, const std::string&
     return 0;
 }
 
+/// The running engine, so the console handler can ask it to stop. Set and
+/// cleared on the main thread around the one call that uses it.
+std::atomic<syncbox::sync::Engine*> g_engine{nullptr};
+
+}  // namespace
+
+extern "C" void handle_engine_signal(int);
+
+namespace {
+
+/// Where a sync root keeps its state. Inside the root so that moving the
+/// directory moves its history with it, and under the name the scanner
+/// already ignores so the database never synchronizes itself.
+[[nodiscard]] std::filesystem::path state_path(const std::filesystem::path& root) {
+    return root / ".syncbox" / "state.db";
+}
+
+int run_sync(const std::string& host, std::uint16_t port, const std::string& token,
+             const std::string& root, const std::string& sync_root_id,
+             const std::string& device_label, bool once, bool keep_conflicts,
+             std::chrono::milliseconds interval, bool as_json) {
+    if (token.empty()) {
+        spdlog::error("no access token: pass --token or set SYNCBOX_ACCESS_TOKEN");
+        return 2;
+    }
+
+    const std::filesystem::path local_root{root};
+    auto store = syncbox::state::LocalStore::open(state_path(local_root));
+    if (!store) {
+        spdlog::error("cannot open the local state database: {}", store.error().message);
+        return 2;
+    }
+
+    syncbox::net::HttpClient client{transfer_client_config(host, port)};
+
+    syncbox::sync::EngineConfig config;
+    config.root = local_root;
+    config.sync_root_id = sync_root_id;
+    config.access_token = token;
+    config.device_label = device_label;
+    config.preserve_conflicts = keep_conflicts;
+    config.poll_interval = interval;
+
+    syncbox::sync::Engine engine{config, *store, client};
+
+    if (auto prepared = engine.prepare(); !prepared) {
+        spdlog::error("cannot start: {}", prepared.error().message);
+        return 2;
+    }
+
+    // The engine is on this thread, so the handler only sets a flag; the
+    // pass in progress finishes and its state is persisted (spec 17.5).
+    g_engine = &engine;
+    std::signal(SIGINT, handle_engine_signal);
+    std::signal(SIGTERM, handle_engine_signal);
+
+    if (!once) {
+        engine.on_pass([](const syncbox::sync::PassStats& stats) {
+            if (stats.idle()) return;  // Say nothing when nothing happened.
+            spdlog::info("pass: {} event(s), {} downloaded, {} uploaded, {} deleted, "
+                         "{} renamed, {} conflict(s), {} failed (cursor {} -> {})",
+                         stats.events_received, stats.downloaded, stats.uploaded,
+                         stats.remote_deleted, stats.remote_renamed, stats.conflicts,
+                         stats.failed, stats.cursor_before, stats.cursor_after);
+        });
+
+        auto ran = engine.run();
+        g_engine = nullptr;
+        if (!ran) {
+            spdlog::error("stopped: {}", ran.error().message);
+            return 2;
+        }
+        spdlog::info("stopped cleanly");
+        return 0;
+    }
+
+    auto pass = engine.run_once();
+    g_engine = nullptr;
+    if (!pass) {
+        if (as_json) {
+            std::cout << nlohmann::json{{"ok", false},
+                                        {"error", syncbox::sync::to_string(pass.error().kind)},
+                                        {"message", pass.error().message}}
+                             .dump(2)
+                      << '\n';
+        } else {
+            spdlog::error("sync failed ({}): {}", syncbox::sync::to_string(pass.error().kind),
+                          pass.error().message);
+        }
+        return pass.error().kind == syncbox::sync::EngineFailure::Unauthorized ? 2 : 1;
+    }
+
+    if (as_json) {
+        std::cout << nlohmann::json{{"ok", true},
+                                    {"events_received", pass->events_received},
+                                    {"downloaded", pass->downloaded},
+                                    {"locally_renamed", pass->locally_renamed},
+                                    {"locally_removed", pass->locally_removed},
+                                    {"remote_skipped", pass->remote_skipped},
+                                    {"local_changes", pass->local_changes},
+                                    {"queued", pass->queued},
+                                    {"uploaded", pass->uploaded},
+                                    {"remote_deleted", pass->remote_deleted},
+                                    {"remote_renamed", pass->remote_renamed},
+                                    {"conflicts", pass->conflicts},
+                                    {"failed", pass->failed},
+                                    {"cursor_before", pass->cursor_before},
+                                    {"cursor_after", pass->cursor_after}}
+                         .dump(2)
+                  << '\n';
+    } else {
+        spdlog::info("{} event(s) in, {} downloaded, {} uploaded, {} deleted, {} renamed, "
+                     "{} conflict(s), {} failed",
+                     pass->events_received, pass->downloaded, pass->uploaded,
+                     pass->remote_deleted, pass->remote_renamed, pass->conflicts,
+                     pass->failed);
+    }
+
+    // A pass that could not finish every operation is reported as such, so
+    // a script can tell "nothing left to do" from "some of it did not go".
+    return pass->failed == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 extern "C" void handle_signal(int) { request_stop(); }
+
+void handle_engine_signal(int) {
+    if (auto* engine = g_engine.load(std::memory_order_acquire)) engine->stop();
+}
 
 int main(int argc, char** argv) {
     // Diagnostics go to stderr so stdout carries only the machine-readable
@@ -694,7 +823,56 @@ int main(int argc, char** argv) {
     bool download_json{false};
     download->add_flag("--json", download_json, "Emit the result as JSON on stdout");
 
+    // --- sync -----------------------------------------------------------------
+    auto* sync = app.add_subcommand(
+        "sync", "Keep a local directory and a server sync root in step");
+
+    std::string sync_root;
+    sync->add_option("directory", sync_root, "The local directory to synchronize")->required();
+
+    std::string sync_root_id;
+    sync->add_option("--sync-root-id", sync_root_id, "Its id on the server")->required();
+
+    std::string sync_host{"127.0.0.1"};
+    sync->add_option("--host", sync_host, "Server host")->capture_default_str();
+
+    std::uint16_t sync_port{8080};
+    sync->add_option("-p,--port", sync_port, "Server port")->capture_default_str();
+
+    std::string sync_token = token_from_env;
+    sync->add_option("--token", sync_token,
+                     "Bearer access token (default: $SYNCBOX_ACCESS_TOKEN)");
+
+    // The machine's own name is what a person will recognise in a conflict
+    // copy's filename; a generic default tells them nothing.
+    std::string sync_device = env_or_empty("COMPUTERNAME");
+    if (sync_device.empty()) sync_device = env_or_empty("HOSTNAME");
+    if (sync_device.empty()) sync_device = "device";
+    sync->add_option("--device-label", sync_device,
+                     "Name used in conflict copies if the server has none")
+        ->capture_default_str();
+
+    bool sync_once{false};
+    sync->add_flag("--once", sync_once, "Run a single pass and exit");
+
+    bool sync_fail_on_conflict{false};
+    sync->add_flag("--fail-on-conflict", sync_fail_on_conflict,
+                   "Park a conflicting change instead of keeping both copies");
+
+    std::uint32_t sync_interval_ms{5000};
+    sync->add_option("--interval-ms", sync_interval_ms, "Pause between passes")
+        ->capture_default_str();
+
+    bool sync_json{false};
+    sync->add_flag("--json", sync_json, "With --once, emit the pass stats as JSON on stdout");
+
     CLI11_PARSE(app, argc, argv);
+
+    if (*sync) {
+        return run_sync(sync_host, sync_port, sync_token, sync_root, sync_root_id, sync_device,
+                        sync_once, !sync_fail_on_conflict,
+                        std::chrono::milliseconds{sync_interval_ms}, sync_json);
+    }
 
     if (*upload) {
         return run_upload(upload_host, upload_port, upload_token, upload_root_id, upload_file,

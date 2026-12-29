@@ -6,6 +6,8 @@ add_library(syncbox_client_lib STATIC
     src/filesystem/scanner.cpp
     src/net/http_client.cpp
     src/net/retry.cpp
+    src/state/local_store.cpp
+    src/sync/engine.cpp
     src/sync/reconciler.cpp
     src/transfer/chunker.cpp
     src/transfer/downloader.cpp
@@ -21,12 +23,14 @@ target_include_directories(syncbox_client_lib PUBLIC
 # CONFIG mode explicitly: the FindBoost module is removed in CMake 4.
 find_package(Boost CONFIG REQUIRED COMPONENTS system)
 find_package(spdlog CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 target_link_libraries(syncbox_client_lib
     PUBLIC  syncbox::shared
             Boost::system
     PRIVATE syncbox::compile_options
-            spdlog::spdlog)
+            spdlog::spdlog
+            unofficial::sqlite3::sqlite3)
 
 if(WIN32)
     target_link_libraries(syncbox_client_lib PUBLIC ws2_32 mswsock)

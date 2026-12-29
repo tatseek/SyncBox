@@ -10,6 +10,7 @@ add_executable(syncbox_unit_tests
     unit/test_database_error.cpp
     unit/test_event_debouncer.cpp
     unit/test_jwt.cpp
+    unit/test_local_store.cpp
     unit/test_password.cpp
     unit/test_reconciler.cpp
     unit/test_relative_path.cpp
@@ -42,6 +43,7 @@ add_executable(syncbox_integration_tests
     integration/test_http_server.cpp
     integration/test_invariants.cpp
     integration/test_migrations.cpp
+    integration/test_sync_engine.cpp
     integration/test_sync_feed.cpp
     integration/test_transfer.cpp)
 

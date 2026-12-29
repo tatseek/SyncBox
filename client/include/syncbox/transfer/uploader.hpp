@@ -53,6 +53,12 @@ struct UploadRequest {
     /// Replays safely when set. Generated per logical upload, reused across
     /// retries of that same upload, never shared between two of them.
     std::optional<std::string> idempotency_key;
+
+    /// Ask the server to keep both sides when the base turns out to be
+    /// stale, rather than refusing the upload (spec 13.4). The local edit
+    /// lands beside the winner under a conflict name instead of being lost,
+    /// at the cost of a file the user has to look at.
+    bool preserve_both{false};
 };
 
 struct UploadOutcome {
@@ -64,6 +70,10 @@ struct UploadOutcome {
     int chunks_sent{0};
     int chunk_count{0};
     bool deduplicated{false};  ///< The server already held the content.
+
+    /// Where the content actually landed, when `preserve_both` was set and
+    /// a conflict occurred. Absent on an ordinary upload.
+    std::optional<std::string> conflict_path;
 };
 
 /// Progress callback: (chunks done, chunks total, bytes sent).

@@ -285,6 +285,8 @@ configures are fast again.
   between pqxx and *any* object using `std::string_view`, which includes
   GoogleTest.
 
+---
+
 ### CMake: stale cache after changing the vcpkg triplet
 
 **Symptom.** After editing the triplet, configure fails with errors that do
@@ -313,6 +315,193 @@ cmake --preset windows-debug
 This is the same class of problem as the `VCPKG_ROOT` cache issue above: when
 CMake reports that something installed is missing, suspect the cache before
 the package.
+
+---
+
+## Repository and tooling
+
+### git: `.gitignore` silently excluded a source directory
+
+**Date:** 2026-12-28 · **Status:** resolved
+
+**Symptom**
+
+M5 added `server/include/syncbox/storage/` and `server/src/storage/`. Both
+compiled locally and both were missing from `git status`, so a commit would
+have pushed a tree that does not build.
+
+```
+$ git check-ignore -v server/include/syncbox/storage/blob_store.hpp
+.gitignore:29:storage/	server/include/syncbox/storage/blob_store.hpp
+```
+
+**Cause**
+
+The entry was written as `storage/`, meaning the server's runtime blob
+directory. A gitignore pattern containing no slash other than a trailing one
+matches a directory of that name **at any depth**, so it also matched the C++
+source directory added five months later.
+
+The same was true of `logs/`.
+
+**Chosen fix**
+
+Anchor both to the repository root:
+
+```gitignore
+/storage/
+/logs/
+```
+
+**Why this was nearly missed**
+
+Nothing warns. The build was green, the tests passed, and `git status` simply
+did not mention the files. The check that found it is worth keeping:
+
+```bash
+find client server shared tests -type f \( -name '*.cpp' -o -name '*.hpp' \) \
+  | while read f; do git check-ignore -q "$f" && echo "IGNORED: $f"; done
+```
+
+**Rule taken from it:** an ignore rule for a *runtime* directory is always
+anchored. Only patterns meant to match everywhere (`*.obj`, `.vs/`) are left
+unanchored.
+
+---
+
+### CI: red on both jobs since M1
+
+**Date:** 2026-12-28 · **Status:** open — not yet fixed
+
+**Symptom**
+
+Every run of `.github/workflows/ci.yml` has failed since
+`af1f93f` (M1). Both jobs fail, for unrelated reasons, and the red has been
+constant long enough to stop being informative.
+
+**Cause 1 — build job: warning-as-error that does not reproduce locally**
+
+```
+server/src/db/repo_content.cpp(35): error C2220: the following warning is
+treated as an error
+```
+
+The same files build clean locally under MSVC 19.44 with `/W4 /WX`.
+`windows-latest` ships a newer toolset, which diagnoses something ours does
+not. The warning text is not in the captured log, so the first step is to
+reproduce it rather than guess.
+
+**Cause 2 — formatting job**
+
+`clang-format --dry-run --Werror` rejects **85 of 105** files, including ones
+written in M1 that have never been reformatted. The project has a
+`.clang-format` but nothing has ever been run against it, so the job has never
+passed. This is not an M5 regression; it is a gate that was added and never
+satisfied.
+
+**Cause 3 — test step runs a preset the job never configured**
+
+```yaml
+- run: cmake --preset windows-release
+- run: cmake --build --preset windows-release
+- run: ctest --preset windows-debug      # configured release, tests debug
+```
+
+`CMakePresets.json` defines only a `windows-debug` *test* preset, so the
+release build cannot be tested through a preset at all. Locally the release
+suite is run with `ctest` from inside `build/windows-release`.
+
+**Why it is not fixed here**
+
+Three separate changes, and the largest of them — reformatting 85 files —
+would touch most of the codebase and bury the diff of whatever feature it
+rode in with. Worth doing deliberately, on its own branch, before M6 lands.
+
+**Local verification used instead, meanwhile**
+
+```powershell
+. .\scripts\dev-shell.ps1
+cmake --build --preset windows-debug;   ctest --preset windows-debug
+cmake --build --preset windows-release; cd build\windows-release; ctest
+```
+
+Both configurations must pass before a commit. That is what has actually been
+gating the work; CI has not been.
+
+---
+
+## Client state and the sync engine
+
+### SQLite: a column typed INTEGER that holds a string id
+
+**Symptom.** `put_transfer` failed on the first insert, with no obvious cause
+in the statement.
+
+**Cause.** `transfer_state.operation_id` was declared `INTEGER NOT NULL` while
+the code binds the operation's stable string id. SQLite's type affinity is
+permissive enough that this is not always an error, which is exactly why it
+was easy to write and awkward to read back.
+
+**Fix.** The column is `TEXT`, keyed on the same identity the queue uses. The
+unit test now prints the store's error message on failure rather than only
+asserting success, which is what turned a silent `false` into a diagnosis.
+
+**Status: resolved.**
+
+---
+
+### The engine downloaded over an unsaved local edit
+
+**Symptom.** Two integration tests expected a conflict and got none: the
+losing edit had simply vanished, and the pass reported a clean download.
+
+**Cause.** A pass pulls before it pushes. Applying an incoming version wrote
+straight over the file on disk, so a local edit made since the last pass —
+one that exists nowhere else — was destroyed before the scan could ever see
+it. The tests were written expecting the *server* to detect the conflict,
+which it never got the chance to do.
+
+This was a genuine data-loss bug, found only because the test asserted on the
+contents of both directories rather than on the number of requests made.
+
+**Fix.** Before writing an incoming version, the engine compares the file on
+disk to the hash it recorded. If they differ it renames the local file to a
+conflict name first; the scan later in the same pass uploads it as an ordinary
+new file. The server-side `create_copy` path remains for the narrower race
+where a commit lands between this device's pull and its push.
+
+**Status: resolved.** Both routes are covered by
+`SyncEngineTest.ConcurrentEditsKeepBothSides`.
+
+---
+
+### A conflict that re-created itself every pass
+
+**Symptom.** Before the fix above was complete, an upload refused for a stale
+base left the local file where it was and only forgot its record. The next
+scan found an untracked file at an occupied path and uploaded it again,
+producing a new conflict copy on every pass.
+
+**Cause.** Forgetting a file does not change what is on disk. Convergence
+needs the local tree to match the decision, not just the database.
+
+**Fix.** On a conflict the local file is moved to the path the server actually
+used, and recorded there. The original path is left empty for the version that
+won, which is still waiting on the change feed.
+
+**Status: resolved.**
+
+---
+
+### `idle()` is false on the pass right after an upload
+
+Not a bug, but it reads like one. A device's own upload comes back to it on
+the change feed, so the pass immediately after an upload reports
+`events_received: 1` while doing no work. It is the pass after *that* which is
+silent. A test asserting "nothing happened" has to allow for the settling
+pass, or it fails for the wrong reason.
+
+---
 
 ## Watch list
 

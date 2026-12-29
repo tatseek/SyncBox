@@ -186,10 +186,9 @@ DbResult<std::optional<models::Device>> find_by_id(pqxx::work& tx, std::string_v
 DbResult<std::vector<models::Device>> list_for_user(pqxx::work& tx, std::string_view user_id,
                                                     bool include_revoked) {
     try {
-        const std::string sql = "SELECT " + std::string{kDeviceColumns} +
-                                " FROM devices WHERE user_id = $1" +
-                                (include_revoked ? "" : " AND revoked_at IS NULL") +
-                                " ORDER BY created_at";
+        const std::string sql =
+            "SELECT " + std::string{kDeviceColumns} + " FROM devices WHERE user_id = $1" +
+            (include_revoked ? "" : " AND revoked_at IS NULL") + " ORDER BY created_at";
         std::vector<models::Device> devices;
         for (const auto& row : tx.exec(sql, pqxx::params{std::string{user_id}})) {
             devices.push_back(read_device(row));
@@ -229,9 +228,8 @@ DbResult<void> touch_last_seen(pqxx::work& tx, std::string_view device_id) {
 DbResult<bool> is_active(pqxx::work& tx, std::string_view device_id) {
     if (!is_uuid(device_id)) return false;
     try {
-        const auto result =
-            tx.exec("SELECT 1 FROM devices WHERE id = $1 AND revoked_at IS NULL",
-                    pqxx::params{std::string{device_id}});
+        const auto result = tx.exec("SELECT 1 FROM devices WHERE id = $1 AND revoked_at IS NULL",
+                                    pqxx::params{std::string{device_id}});
         return !result.empty();
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};
@@ -253,8 +251,8 @@ DbResult<models::RefreshToken> create(pqxx::work& tx, std::string_view user_id,
             "INSERT INTO refresh_tokens (id, user_id, device_id, token_hash, expires_at) "
             "VALUES ($1, $2, $3, $4, to_timestamp($5)) RETURNING " +
                 std::string{kTokenColumns},
-            pqxx::params{id, std::string{user_id}, std::string{device_id},
-                         std::string{token_hash}, expires_at});
+            pqxx::params{id, std::string{user_id}, std::string{device_id}, std::string{token_hash},
+                         expires_at});
         return read_token(result.one_row());
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};
@@ -289,10 +287,10 @@ DbResult<void> mark_rotated(pqxx::work& tx, std::string_view old_id, std::string
 DbResult<int> revoke_all_for_device(pqxx::work& tx, std::string_view device_id) {
     if (!is_uuid(device_id)) return 0;
     try {
-        const auto result =
-            tx.exec("UPDATE refresh_tokens SET revoked_at = now() "
-                    "WHERE device_id = $1 AND revoked_at IS NULL",
-                    pqxx::params{std::string{device_id}});
+        const auto result = tx.exec(
+            "UPDATE refresh_tokens SET revoked_at = now() "
+            "WHERE device_id = $1 AND revoked_at IS NULL",
+            pqxx::params{std::string{device_id}});
         return static_cast<int>(result.affected_rows());
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};
@@ -302,10 +300,10 @@ DbResult<int> revoke_all_for_device(pqxx::work& tx, std::string_view device_id) 
 DbResult<bool> revoke_by_id(pqxx::work& tx, std::string_view id) {
     if (!is_uuid(id)) return false;
     try {
-        const auto result =
-            tx.exec("UPDATE refresh_tokens SET revoked_at = now() "
-                    "WHERE id = $1 AND revoked_at IS NULL",
-                    pqxx::params{std::string{id}});
+        const auto result = tx.exec(
+            "UPDATE refresh_tokens SET revoked_at = now() "
+            "WHERE id = $1 AND revoked_at IS NULL",
+            pqxx::params{std::string{id}});
         return result.affected_rows() > 0;
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};

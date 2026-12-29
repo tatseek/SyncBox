@@ -1,6 +1,6 @@
-#include <gtest/gtest.h>
-
 #include <set>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/models/uuid.hpp"
 
@@ -39,11 +39,11 @@ TEST(Uuid, AcceptsValidForms) {
 TEST(Uuid, RejectsMalformed) {
     EXPECT_FALSE(is_uuid(""));
     EXPECT_FALSE(is_uuid("not-a-uuid"));
-    EXPECT_FALSE(is_uuid("11111111111141118111111111111111"));   // No dashes.
-    EXPECT_FALSE(is_uuid("11111111-1111-4111-8111-11111111111")); // One short.
+    EXPECT_FALSE(is_uuid("11111111111141118111111111111111"));     // No dashes.
+    EXPECT_FALSE(is_uuid("11111111-1111-4111-8111-11111111111"));  // One short.
     EXPECT_FALSE(is_uuid("11111111-1111-4111-8111-1111111111111"));
-    EXPECT_FALSE(is_uuid("1111111g-1111-4111-8111-111111111111")); // Non-hex.
-    EXPECT_FALSE(is_uuid("11111111_1111_4111_8111_111111111111")); // Wrong separator.
+    EXPECT_FALSE(is_uuid("1111111g-1111-4111-8111-111111111111"));  // Non-hex.
+    EXPECT_FALSE(is_uuid("11111111_1111_4111_8111_111111111111"));  // Wrong separator.
 }
 
 TEST(Uuid, RejectsSqlInjectionShapedInput) {

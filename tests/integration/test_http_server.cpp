@@ -6,8 +6,6 @@
 /// body limits, HEAD having no body, a malformed request line, or whether
 /// stop() actually releases the port.
 
-#include <gtest/gtest.h>
-
 #include <chrono>
 #include <memory>
 #include <string>
@@ -19,6 +17,7 @@
 #include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
+#include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 #include "syncbox/http/router.hpp"
@@ -60,8 +59,7 @@ public:
     using ExtraHeaders = std::vector<std::pair<std::string, std::string>>;
 
     bhttp::response<bhttp::string_body> send(bhttp::verb method, const std::string& target,
-                                             const std::string& body = {},
-                                             bool keep_alive = true,
+                                             const std::string& body = {}, bool keep_alive = true,
                                              const ExtraHeaders& extra = {}) {
         // A response to HEAD carries a Content-Length describing the entity
         // but no body. A parser that is not told this waits for bytes that
@@ -118,9 +116,7 @@ protected:
         router_->get("/echo/{value}", [](const Request& r) {
             return Response::json(200, {{"value", r.param("value").value_or("")}});
         });
-        router_->post("/echo", [](const Request& r) {
-            return Response::text(200, r.body);
-        });
+        router_->post("/echo", [](const Request& r) { return Response::text(200, r.body); });
         router_->get("/boom", [](const Request&) -> Response {
             throw std::runtime_error("internal detail: secret-value-9000");
         });
@@ -505,10 +501,9 @@ TEST_F(CorsTest, TheOriginIsMatchedExactlyAndNotByPrefix) {
 
 TEST_F(CorsTest, APreflightNamesTheMethodsAndHeadersTheRouteTakes) {
     TestConnection connection{port()};
-    const auto response =
-        connection.send(bhttp::verb::options, "/echo", {}, true,
-                        {{"Origin", "http://localhost:5173"},
-                         {"Access-Control-Request-Method", "POST"}});
+    const auto response = connection.send(
+        bhttp::verb::options, "/echo", {}, true,
+        {{"Origin", "http://localhost:5173"}, {"Access-Control-Request-Method", "POST"}});
 
     EXPECT_EQ(response.result_int(), 204);
     EXPECT_EQ(response["Access-Control-Allow-Origin"], "http://localhost:5173");

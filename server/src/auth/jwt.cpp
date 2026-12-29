@@ -29,10 +29,9 @@ std::optional<std::string> hmac_sha256(std::string_view key, std::string_view me
     std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int length = 0;
 
-    const unsigned char* result =
-        HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-             reinterpret_cast<const unsigned char*>(message.data()), message.size(),
-             digest.data(), &length);
+    const unsigned char* result = HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+                                       reinterpret_cast<const unsigned char*>(message.data()),
+                                       message.size(), digest.data(), &length);
 
     if (result == nullptr || length == 0) return std::nullopt;
     return std::string{reinterpret_cast<const char*>(digest.data()), length};
@@ -42,13 +41,13 @@ std::optional<std::string> hmac_sha256(std::string_view key, std::string_view me
 
 std::string_view to_string(JwtError error) {
     switch (error) {
-        case JwtError::Malformed:      return "malformed";
+        case JwtError::Malformed: return "malformed";
         case JwtError::UnsupportedAlg: return "unsupported_alg";
-        case JwtError::BadSignature:   return "bad_signature";
-        case JwtError::Expired:        return "expired";
-        case JwtError::NotYetValid:    return "not_yet_valid";
-        case JwtError::MissingClaim:   return "missing_claim";
-        case JwtError::WeakSecret:     return "weak_secret";
+        case JwtError::BadSignature: return "bad_signature";
+        case JwtError::Expired: return "expired";
+        case JwtError::NotYetValid: return "not_yet_valid";
+        case JwtError::MissingClaim: return "missing_claim";
+        case JwtError::WeakSecret: return "weak_secret";
     }
     return "malformed";
 }
@@ -124,11 +123,8 @@ Expected<std::string, JwtError> sign_access_token(const AccessClaims& claims,
     }
 
     const nlohmann::json payload{
-        {"sub", claims.subject},
-        {"did", claims.device_id},
-        {"jti", claims.token_id},
-        {"iat", claims.issued_at},
-        {"exp", claims.expires_at},
+        {"sub", claims.subject},   {"did", claims.device_id},  {"jti", claims.token_id},
+        {"iat", claims.issued_at}, {"exp", claims.expires_at},
     };
 
     const std::string signing_input =
@@ -141,8 +137,7 @@ Expected<std::string, JwtError> sign_access_token(const AccessClaims& claims,
 }
 
 Expected<AccessClaims, JwtError> verify_access_token(std::string_view token,
-                                                     std::string_view secret,
-                                                     std::int64_t now_unix,
+                                                     std::string_view secret, std::int64_t now_unix,
                                                      std::int64_t leeway_seconds) {
     if (secret.size() < kMinimumSecretLength) {
         return Unexpected<JwtError>{JwtError::WeakSecret};

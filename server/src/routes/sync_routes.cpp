@@ -15,10 +15,8 @@ using sync::SyncFailure;
 
 http::Problem to_problem(SyncFailure failure) {
     switch (failure) {
-        case SyncFailure::NoSuchSyncRoot:
-            return http::not_found("no such sync root");
-        case SyncFailure::NoSuchFile:
-            return http::not_found("no such file");
+        case SyncFailure::NoSuchSyncRoot: return http::not_found("no such sync root");
+        case SyncFailure::NoSuchFile: return http::not_found("no such file");
         case SyncFailure::InvalidPath:
             return http::unprocessable("that is not a valid path inside a sync root");
         case SyncFailure::InvalidCursor:
@@ -28,12 +26,10 @@ http::Problem to_problem(SyncFailure failure) {
                 "the file moved or was deleted by another device; fetch it and try again");
         case SyncFailure::PathConflict:
             return http::conflict("something already occupies the destination path");
-        case SyncFailure::NoSuchVersion:
-            return http::not_found("no such version of this file");
+        case SyncFailure::NoSuchVersion: return http::not_found("no such version of this file");
         case SyncFailure::AlreadyCurrent:
             return http::conflict("that version is already the current one");
-        case SyncFailure::Internal:
-            return http::internal_error();
+        case SyncFailure::Internal: return http::internal_error();
     }
     return http::internal_error();
 }
@@ -52,9 +48,9 @@ std::int64_t integer_param(const http::Request& request, std::string_view name,
     const auto* begin = raw->data();
     const auto result = std::from_chars(begin, begin + raw->size(), value);
     if (result.ec != std::errc{} || result.ptr != begin + raw->size() || value < 0) {
-        throw http::HttpError{http::unprocessable(
-            "query parameter must be a non-negative integer",
-            nlohmann::json{{"parameter", std::string{name}}})};
+        throw http::HttpError{
+            http::unprocessable("query parameter must be a non-negative integer",
+                                nlohmann::json{{"parameter", std::string{name}}})};
     }
     return value;
 }
@@ -153,16 +149,16 @@ void register_sync_routes(http::Router& router, std::shared_ptr<auth::AuthServic
         }
 
         if (!body.contains("cursor") || !body["cursor"].is_number_integer()) {
-            throw http::HttpError{http::unprocessable(
-                "cursor must be an integer", nlohmann::json{{"field", "cursor"}})};
+            throw http::HttpError{http::unprocessable("cursor must be an integer",
+                                                      nlohmann::json{{"field", "cursor"}})};
         }
 
         auto now = sync->acknowledge(principal.user_id, principal.device_id, root_id,
                                      body["cursor"].get<std::int64_t>());
         if (!now) fail(now.error());
 
-        return http::Response::json(200, nlohmann::json{{"sync_root_id", root_id},
-                                                        {"device_cursor", *now}});
+        return http::Response::json(
+            200, nlohmann::json{{"sync_root_id", root_id}, {"device_cursor", *now}});
     });
 
     // --- metadata commits ---------------------------------------------------
@@ -219,8 +215,8 @@ void register_sync_routes(http::Router& router, std::shared_ptr<auth::AuthServic
         nlohmann::json items = nlohmann::json::array();
         for (const auto& file : *files) items.push_back(file_json(file));
 
-        return http::Response::json(200, nlohmann::json{{"sync_root_id", root_id},
-                                                        {"files", std::move(items)}});
+        return http::Response::json(
+            200, nlohmann::json{{"sync_root_id", root_id}, {"files", std::move(items)}});
     });
 
     router.get("/api/v1/files/{fileId}", [auth, sync](const http::Request& request) {
@@ -241,8 +237,8 @@ void register_sync_routes(http::Router& router, std::shared_ptr<auth::AuthServic
         nlohmann::json items = nlohmann::json::array();
         for (const auto& version : *versions) items.push_back(version_json(version));
 
-        return http::Response::json(200, nlohmann::json{{"file_id", file_id},
-                                                        {"versions", std::move(items)}});
+        return http::Response::json(
+            200, nlohmann::json{{"file_id", file_id}, {"versions", std::move(items)}});
     });
 
     router.post("/api/v1/files/{fileId}/restore", [auth, sync](const http::Request& request) {

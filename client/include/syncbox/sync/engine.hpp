@@ -81,9 +81,9 @@ struct PassStats {
 };
 
 struct EngineConfig {
-    std::filesystem::path root;   ///< The local directory being synchronized.
-    std::string sync_root_id;     ///< Its id on the server.
-    std::string access_token;     ///< Held in memory only (spec 14.3).
+    std::filesystem::path root;  ///< The local directory being synchronized.
+    std::string sync_root_id;    ///< Its id on the server.
+    std::string access_token;    ///< Held in memory only (spec 14.3).
 
     /// A label for conflict copies made on this device's behalf. The server
     /// uses the registered device name; this is only a fallback.
@@ -115,9 +115,7 @@ public:
     Engine& operator=(const Engine&) = delete;
 
     /// Called after each pass with its stats, for logging or a UI.
-    void on_pass(std::function<void(const PassStats&)> callback) {
-        on_pass_ = std::move(callback);
-    }
+    void on_pass(std::function<void(const PassStats&)> callback) { on_pass_ = std::move(callback); }
 
     /// Recovers anything a previous run left `in_progress` (spec 17.5) and
     /// records the root in `client_config`. Safe to call more than once.

@@ -155,8 +155,8 @@ struct ChangeEvent {
     std::string file_id;
     std::optional<std::string> version_id;
     ChangeEventType event_type{ChangeEventType::Create};
-    std::string path;                       ///< The path AFTER the event.
-    std::optional<std::string> old_path;    ///< Set only for a rename.
+    std::string path;                     ///< The path AFTER the event.
+    std::optional<std::string> old_path;  ///< Set only for a rename.
     UnixSeconds created_at{0};
 };
 

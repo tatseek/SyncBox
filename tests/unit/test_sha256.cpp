@@ -1,10 +1,10 @@
-#include <gtest/gtest.h>
-
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/utilities/sha256.hpp"
 
@@ -17,7 +17,7 @@ using syncbox::utilities::sha256_string;
 
 /// Creates files in a unique directory and removes them afterwards.
 class TempDir {
-  public:
+public:
     TempDir() {
         static std::atomic<int> counter{0};
         dir_ = std::filesystem::temp_directory_path() /
@@ -42,7 +42,7 @@ class TempDir {
         return p;
     }
 
-  private:
+private:
     std::filesystem::path dir_;
 };
 
@@ -72,8 +72,7 @@ TEST(Sha256, MillionAsMatchesKnownVector) {
     for (int i = 0; i < 1000; ++i) {
         hasher.update(chunk);
     }
-    EXPECT_EQ(hasher.finish(),
-              "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    EXPECT_EQ(hasher.finish(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 }
 
 // --- streaming behaviour ---------------------------------------------------
@@ -86,8 +85,7 @@ TEST(Sha256, ChunkBoundariesDoNotAffectResult) {
     for (const std::size_t chunk : {1u, 2u, 7u, 16u, 43u, 100u}) {
         Sha256 hasher;
         for (std::size_t i = 0; i < message.size(); i += chunk) {
-            hasher.update(std::string_view{message}.substr(
-                i, std::min(chunk, message.size() - i)));
+            hasher.update(std::string_view{message}.substr(i, std::min(chunk, message.size() - i)));
         }
         EXPECT_EQ(hasher.finish(), expected) << "with chunk size " << chunk;
     }
@@ -105,9 +103,10 @@ TEST(Sha256, DigestIsAlwaysSixtyFourLowercaseHexCharacters) {
     for (const auto* text : {"", "a", "hello world", "\xff\xfe\x00\x01"}) {
         const std::string digest = sha256_string(text);
         EXPECT_EQ(digest.size(), Sha256::kHexLength);
-        EXPECT_TRUE(std::all_of(digest.begin(), digest.end(), [](char c) {
-            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-        })) << "digest was: " << digest;
+        EXPECT_TRUE(
+            std::all_of(digest.begin(), digest.end(),
+                        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }))
+            << "digest was: " << digest;
     }
 }
 
@@ -132,8 +131,7 @@ TEST(Sha256File, EmptyFileHashesToTheEmptyDigest) {
     const auto file = tmp.write("empty.bin", "");
     const auto result = sha256_file(file);
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(*result,
-              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT_EQ(*result, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
 
 TEST(Sha256File, BlockSizeDoesNotAffectResult) {
@@ -181,8 +179,8 @@ TEST(Sha256File, DirectoryReportsNotARegularFile) {
 }
 
 TEST(Sha256File, EveryErrorHasADescription) {
-    for (const auto e : {HashError::OpenFailed, HashError::ReadFailed,
-                         HashError::NotARegularFile, HashError::DigestFailed}) {
+    for (const auto e : {HashError::OpenFailed, HashError::ReadFailed, HashError::NotARegularFile,
+                         HashError::DigestFailed}) {
         EXPECT_FALSE(syncbox::utilities::describe(e).empty());
         EXPECT_NE(syncbox::utilities::describe(e), "unknown hashing error");
     }

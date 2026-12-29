@@ -65,7 +65,9 @@ TEST(Password, RejectsAbsurdlyLongPasswords) {
 }
 
 TEST(Password, AcceptsNonAsciiPasswords) {
-    const std::string passphrase = "pa\xC3\x9F" "wort-mit-umlauten-123";
+    const std::string passphrase =
+        "pa\xC3\x9F"
+        "wort-mit-umlauten-123";
     const auto hashed = hash_password(passphrase, fast_policy());
     ASSERT_TRUE(hashed.has_value());
     EXPECT_TRUE(verify_password(passphrase, *hashed));

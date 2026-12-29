@@ -18,15 +18,15 @@ namespace syncbox::models {
 /// Why a candidate path was refused. Ordered roughly by how early the check
 /// runs; the first failing rule is the one reported.
 enum class PathError {
-    Empty,              ///< No path, or only separators.
-    Absolute,           ///< Rooted path, or one carrying a drive letter.
-    DotComponent,       ///< Contains "." as a component.
-    TraversalComponent, ///< Contains ".." as a component.
-    EmptyComponent,     ///< Contains "" between separators, e.g. "a//b".
-    TrailingDotOrSpace, ///< A component ends in '.' or ' ' (Win32 strips these).
-    ReservedName,       ///< Windows device name, e.g. CON, NUL, COM1, LPT9.
-    IllegalCharacter,   ///< One of <>:"|?* or a control character 0-31.
-    TooLong,            ///< Exceeds the configured maximum length.
+    Empty,               ///< No path, or only separators.
+    Absolute,            ///< Rooted path, or one carrying a drive letter.
+    DotComponent,        ///< Contains "." as a component.
+    TraversalComponent,  ///< Contains ".." as a component.
+    EmptyComponent,      ///< Contains "" between separators, e.g. "a//b".
+    TrailingDotOrSpace,  ///< A component ends in '.' or ' ' (Win32 strips these).
+    ReservedName,        ///< Windows device name, e.g. CON, NUL, COM1, LPT9.
+    IllegalCharacter,    ///< One of <>:"|?* or a control character 0-31.
+    TooLong,             ///< Exceeds the configured maximum length.
 };
 
 /// Human-readable, stable description of a PathError, suitable for logs and
@@ -43,7 +43,7 @@ enum class PathError {
 /// The only way to obtain one is through make(), so an instance is always
 /// valid and its two forms can never drift apart.
 class RelativePath {
-  public:
+public:
     /// Longest logical path accepted, in bytes. Chosen to stay clear of the
     /// Win32 MAX_PATH limit of 260 once a sync-root prefix is prepended.
     static constexpr std::size_t kMaxLength = 1024;
@@ -82,12 +82,11 @@ class RelativePath {
     }
 
     /// Orders by normalized form, giving a stable, case-independent sort.
-    [[nodiscard]] friend auto operator<=>(const RelativePath& a,
-                                          const RelativePath& b) noexcept {
+    [[nodiscard]] friend auto operator<=>(const RelativePath& a, const RelativePath& b) noexcept {
         return a.normalized_ <=> b.normalized_;
     }
 
-  private:
+private:
     RelativePath(std::string display, std::string normalized)
         : display_(std::move(display)), normalized_(std::move(normalized)) {}
 

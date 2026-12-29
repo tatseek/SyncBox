@@ -53,15 +53,15 @@ bool looks_like_email(std::string_view email) {
 std::string_view to_string(AuthFailure failure) {
     switch (failure) {
         case AuthFailure::InvalidCredentials: return "invalid_credentials";
-        case AuthFailure::EmailTaken:         return "email_taken";
-        case AuthFailure::WeakPassword:       return "weak_password";
-        case AuthFailure::InvalidEmail:       return "invalid_email";
-        case AuthFailure::TokenInvalid:       return "token_invalid";
-        case AuthFailure::TokenExpired:       return "token_expired";
-        case AuthFailure::TokenReused:        return "token_reused";
-        case AuthFailure::DeviceRevoked:      return "device_revoked";
-        case AuthFailure::NotAuthenticated:   return "not_authenticated";
-        case AuthFailure::Internal:           return "internal";
+        case AuthFailure::EmailTaken: return "email_taken";
+        case AuthFailure::WeakPassword: return "weak_password";
+        case AuthFailure::InvalidEmail: return "invalid_email";
+        case AuthFailure::TokenInvalid: return "token_invalid";
+        case AuthFailure::TokenExpired: return "token_expired";
+        case AuthFailure::TokenReused: return "token_reused";
+        case AuthFailure::DeviceRevoked: return "device_revoked";
+        case AuthFailure::NotAuthenticated: return "not_authenticated";
+        case AuthFailure::Internal: return "internal";
     }
     return "internal";
 }
@@ -88,10 +88,9 @@ AuthService::AuthService(std::shared_ptr<db::ConnectionPool> pool, AuthConfig co
     impl_->pool = std::move(pool);
     impl_->config = std::move(config);
     impl_->clock = clock ? std::move(clock) : [] {
-        return static_cast<std::int64_t>(
-            std::chrono::duration_cast<std::chrono::seconds>(
-                std::chrono::system_clock::now().time_since_epoch())
-                .count());
+        return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+                                             std::chrono::system_clock::now().time_since_epoch())
+                                             .count());
     };
 }
 

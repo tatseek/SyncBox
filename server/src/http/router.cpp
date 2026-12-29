@@ -13,8 +13,8 @@ namespace syncbox::http {
 namespace {
 
 [[noreturn]] void reject(std::string_view pattern, std::string_view why) {
-    throw std::invalid_argument("invalid route pattern '" + std::string{pattern} + "': " +
-                                std::string{why});
+    throw std::invalid_argument("invalid route pattern '" + std::string{pattern} +
+                                "': " + std::string{why});
 }
 
 }  // namespace
@@ -60,12 +60,12 @@ Router& Router::add(Method method, std::string_view pattern, Handler handler) {
         if (existing.method != method) continue;
         if (existing.segments.size() != segments.size()) continue;
 
-        const bool indistinguishable = std::equal(
-            existing.segments.begin(), existing.segments.end(), segments.begin(),
-            [](const Segment& a, const Segment& b) {
-                if (a.is_parameter != b.is_parameter) return false;
-                return a.is_parameter || a.text == b.text;
-            });
+        const bool indistinguishable =
+            std::equal(existing.segments.begin(), existing.segments.end(), segments.begin(),
+                       [](const Segment& a, const Segment& b) {
+                           if (a.is_parameter != b.is_parameter) return false;
+                           return a.is_parameter || a.text == b.text;
+                       });
 
         if (indistinguishable) {
             reject(pattern, "is ambiguous with already-registered '" + existing.pattern + "'");
@@ -76,11 +76,11 @@ Router& Router::add(Method method, std::string_view pattern, Handler handler) {
     return *this;
 }
 
-Router& Router::get(std::string_view p, Handler h)   { return add(Method::Get, p, std::move(h)); }
-Router& Router::post(std::string_view p, Handler h)  { return add(Method::Post, p, std::move(h)); }
-Router& Router::put(std::string_view p, Handler h)   { return add(Method::Put, p, std::move(h)); }
+Router& Router::get(std::string_view p, Handler h) { return add(Method::Get, p, std::move(h)); }
+Router& Router::post(std::string_view p, Handler h) { return add(Method::Post, p, std::move(h)); }
+Router& Router::put(std::string_view p, Handler h) { return add(Method::Put, p, std::move(h)); }
 Router& Router::patch(std::string_view p, Handler h) { return add(Method::Patch, p, std::move(h)); }
-Router& Router::del(std::string_view p, Handler h)   { return add(Method::Delete, p, std::move(h)); }
+Router& Router::del(std::string_view p, Handler h) { return add(Method::Delete, p, std::move(h)); }
 
 Router::MatchResult Router::match(Method method, std::string_view path) const {
     const std::vector<std::string> segments = split_path(path);
@@ -94,7 +94,10 @@ Router::MatchResult Router::match(Method method, std::string_view path) const {
         bool fits = true;
         for (std::size_t i = 0; i < segments.size(); ++i) {
             const Segment& s = route.segments[i];
-            if (!s.is_parameter && s.text != segments[i]) { fits = false; break; }
+            if (!s.is_parameter && s.text != segments[i]) {
+                fits = false;
+                break;
+            }
             // An empty capture cannot happen: split_path drops empty segments.
         }
         if (fits) path_matches.push_back(&route);
@@ -117,7 +120,10 @@ Router::MatchResult Router::match(Method method, std::string_view path) const {
         const Route* best = nullptr;
         for (const auto* route : path_matches) {
             if (route->method != wanted) continue;
-            if (best == nullptr) { best = route; continue; }
+            if (best == nullptr) {
+                best = route;
+                continue;
+            }
 
             // More literal segments, scanned left to right, wins.
             for (std::size_t i = 0; i < route->segments.size(); ++i) {

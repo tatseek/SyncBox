@@ -7,13 +7,13 @@
 /// partial write, a missing part -- is the filesystem's, and a mock would
 /// only assert that the mock behaves as assumed.
 
-#include <gtest/gtest.h>
-
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/models/uuid.hpp"
 #include "syncbox/storage/blob_store.hpp"
@@ -27,16 +27,15 @@ using syncbox::storage::StorageErrorKind;
 namespace {
 
 std::span<const std::byte> as_bytes(const std::string& text) {
-    return std::span<const std::byte>{reinterpret_cast<const std::byte*>(text.data()),
-                                      text.size()};
+    return std::span<const std::byte>{reinterpret_cast<const std::byte*>(text.data()), text.size()};
 }
 
 /// A store in a directory of its own, removed afterwards.
 class BlobStoreTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        root_ = std::filesystem::temp_directory_path() /
-                ("syncbox-store-" + syncbox::generate_uuid());
+        root_ =
+            std::filesystem::temp_directory_path() / ("syncbox-store-" + syncbox::generate_uuid());
 
         auto opened = BlobStore::open(root_);
         ASSERT_TRUE(opened.has_value()) << opened.error().message;
@@ -152,8 +151,8 @@ TEST_F(BlobStoreTest, ResendingAChunkReplacesItRatherThanFailing) {
 }
 
 TEST_F(BlobStoreTest, AChunkCannotBeWrittenWithoutASession) {
-    auto written = store_->write_chunk(syncbox::generate_uuid(), 0,
-                                       as_bytes(std::string{"orphan"}));
+    auto written =
+        store_->write_chunk(syncbox::generate_uuid(), 0, as_bytes(std::string{"orphan"}));
     ASSERT_FALSE(written.has_value());
     EXPECT_EQ(written.error().kind, StorageErrorKind::NotFound);
 }
@@ -197,8 +196,7 @@ TEST_F(BlobStoreTest, AssemblesChunksInOrderAndInstallsTheBlob) {
     auto path = store_->blob_path(*key);
     ASSERT_TRUE(path.has_value());
     std::ifstream in{*path, std::ios::binary};
-    const std::string stored{std::istreambuf_iterator<char>{in},
-                             std::istreambuf_iterator<char>{}};
+    const std::string stored{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
     EXPECT_EQ(stored, whole);
 }
 

@@ -9,8 +9,6 @@
 /// pages across sync roots on a three-part cursor, which is exactly the kind
 /// of thing that works on one page and silently drops a row on the second.
 
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -19,8 +17,9 @@
 #include <string>
 #include <vector>
 
-#include "db_fixture.hpp"
+#include <gtest/gtest.h>
 
+#include "db_fixture.hpp"
 #include "syncbox/auth/auth_service.hpp"
 #include "syncbox/http/router.hpp"
 #include "syncbox/http/server.hpp"
@@ -165,8 +164,8 @@ protected:
 
     [[nodiscard]] nlohmann::json activity(const std::string& query = {},
                                           const std::string& token = {}) {
-        auto response = client_->get("/api/v1/activity" + query,
-                                     bearer(token.empty() ? token_ : token));
+        auto response =
+            client_->get("/api/v1/activity" + query, bearer(token.empty() ? token_ : token));
         EXPECT_TRUE(response.has_value());
         EXPECT_EQ(response->status, 200) << response->body;
         return response->json().value_or(nlohmann::json::object());
@@ -174,8 +173,8 @@ protected:
 
     [[nodiscard]] nlohmann::json errors(const std::string& query = {},
                                         const std::string& token = {}) {
-        auto response = client_->get("/api/v1/errors" + query,
-                                     bearer(token.empty() ? token_ : token));
+        auto response =
+            client_->get("/api/v1/errors" + query, bearer(token.empty() ? token_ : token));
         EXPECT_TRUE(response.has_value());
         EXPECT_EQ(response->status, 200) << response->body;
         return response->json().value_or(nlohmann::json::object());
@@ -183,10 +182,11 @@ protected:
 
     /// Reports a failure. Everything but the message identifies it, so the
     /// defaults here are what a repeat has to match to be deduplicated.
-    [[nodiscard]] net::Result report_error(
-        const std::string& message, const std::string& path = "stuck.txt",
-        const std::string& operation = "upload", const std::string& kind = "transport",
-        const std::string& token = {}) {
+    [[nodiscard]] net::Result report_error(const std::string& message,
+                                           const std::string& path = "stuck.txt",
+                                           const std::string& operation = "upload",
+                                           const std::string& kind = "transport",
+                                           const std::string& token = {}) {
         nlohmann::json body{{"operation", operation},
                             {"kind", kind},
                             {"message", message},
@@ -284,8 +284,7 @@ TEST_F(DashboardApiTest, DeduplicatedContentIsStoredOnceAndSaidToBe) {
 TEST_F(DashboardApiTest, VersionsOfOneFileAreCountedSeparatelyFromFiles) {
     auto first = put(token_, root_id_, "notes.txt", "one");
     ASSERT_TRUE(first.has_value());
-    ASSERT_TRUE(
-        put(token_, root_id_, "notes.txt", "two", first->version_id).has_value());
+    ASSERT_TRUE(put(token_, root_id_, "notes.txt", "two", first->version_id).has_value());
 
     const auto body = overview();
     EXPECT_EQ(body["files"].get<int>(), 1) << "a second version made a second file";
@@ -408,8 +407,7 @@ TEST_F(DashboardApiTest, ARenameShowsBothPathsAndNoDevice) {
                               {"file_id", made->file_id},
                               {"new_path", "new.txt"},
                               {"expected_generation", 0}};
-    auto renamed = client_->post_json("/api/v1/sync/commit", body, generate_uuid(),
-                                      bearer(token_));
+    auto renamed = client_->post_json("/api/v1/sync/commit", body, generate_uuid(), bearer(token_));
     ASSERT_TRUE(renamed.has_value());
     ASSERT_EQ(renamed->status, 200) << renamed->body;
 
@@ -573,8 +571,7 @@ TEST_F(DashboardApiTest, AClientReportingSuccessClosesItsOwnError) {
                                   {"kind", "transport"},
                                   {"sync_root_id", root_id_},
                                   {"relative_path", "stuck.txt"}};
-    auto response = client_->post_json("/api/v1/errors", recovery, generate_uuid(),
-                                       bearer(token_));
+    auto response = client_->post_json("/api/v1/errors", recovery, generate_uuid(), bearer(token_));
     ASSERT_TRUE(response.has_value());
     ASSERT_EQ(response->status, 200) << response->body;
     EXPECT_EQ((*response->json())["resolved"].get<int>(), 1);
@@ -588,8 +585,7 @@ TEST_F(DashboardApiTest, ReportingSuccessWithNothingToClearIsStillFine) {
                                   {"kind", "transport"},
                                   {"sync_root_id", root_id_},
                                   {"relative_path", "never-failed.txt"}};
-    auto response = client_->post_json("/api/v1/errors", recovery, generate_uuid(),
-                                       bearer(token_));
+    auto response = client_->post_json("/api/v1/errors", recovery, generate_uuid(), bearer(token_));
     ASSERT_TRUE(response.has_value());
 
     // The client is reporting a success. "There was no error to clear" is
@@ -616,10 +612,10 @@ TEST_F(DashboardApiTest, AnErrorIsFiledAgainstTheCallersOwnDevice) {
     // one: it comes from the token. A client must not be able to make
     // another machine look broken.
     const auto second = login_device("dash@example.com", "desktop");
-    ASSERT_TRUE(report_error("from the laptop", "a.txt", "upload", "transport", token_)
-                    .has_value());
-    ASSERT_TRUE(report_error("from the desktop", "a.txt", "upload", "transport", second)
-                    .has_value());
+    ASSERT_TRUE(
+        report_error("from the laptop", "a.txt", "upload", "transport", token_).has_value());
+    ASSERT_TRUE(
+        report_error("from the desktop", "a.txt", "upload", "transport", second).has_value());
 
     const auto body = errors();
     ASSERT_EQ(body["errors"].size(), 2u) << "the two devices were treated as one";
@@ -644,8 +640,7 @@ TEST_F(DashboardApiTest, AnErrorAgainstAnotherAccountsRootIsNotFound) {
                               {"kind", "transport"},
                               {"message", "pinning this on someone else"},
                               {"sync_root_id", root_id_}};
-    auto response = client_->post_json("/api/v1/errors", body, generate_uuid(),
-                                       bearer(stranger));
+    auto response = client_->post_json("/api/v1/errors", body, generate_uuid(), bearer(stranger));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, 404) << response->body;
 }
@@ -692,8 +687,8 @@ TEST_F(DashboardApiTest, RestoringKeepsTheHistoryItRestoredPast) {
 
     ASSERT_TRUE(client_
                     ->post_json("/api/v1/files/" + first->file_id + "/restore",
-                                nlohmann::json{{"version_id", first->version_id}},
-                                generate_uuid(), bearer(token_))
+                                nlohmann::json{{"version_id", first->version_id}}, generate_uuid(),
+                                bearer(token_))
                     .has_value());
 
     auto listed = client_->get("/api/v1/files/" + first->file_id + "/versions", bearer(token_));
@@ -709,15 +704,15 @@ TEST_F(DashboardApiTest, RestoringKeepsTheHistoryItRestoredPast) {
 TEST_F(DashboardApiTest, RestoringCostsNoNewBytes) {
     auto first = put(token_, root_id_, "notes.txt", std::string(800, 'o'));
     ASSERT_TRUE(first.has_value());
-    ASSERT_TRUE(put(token_, root_id_, "notes.txt", std::string(400, 'n'), first->version_id)
-                    .has_value());
+    ASSERT_TRUE(
+        put(token_, root_id_, "notes.txt", std::string(400, 'n'), first->version_id).has_value());
 
     const auto before = overview()["stored_bytes"].get<std::int64_t>();
 
     ASSERT_TRUE(client_
                     ->post_json("/api/v1/files/" + first->file_id + "/restore",
-                                nlohmann::json{{"version_id", first->version_id}},
-                                generate_uuid(), bearer(token_))
+                                nlohmann::json{{"version_id", first->version_id}}, generate_uuid(),
+                                bearer(token_))
                     .has_value());
 
     // The blob was already stored and already referenced. A restore adds a
@@ -737,8 +732,8 @@ TEST_F(DashboardApiTest, ARestoreAppearsOnTheFeedAsAnUpdate) {
     ASSERT_TRUE(restored.has_value());
     const auto event_seq = (*restored->json())["event_seq"].get<std::int64_t>();
 
-    auto page = client_->get("/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=" +
-                                 std::to_string(event_seq - 1),
+    auto page = client_->get("/api/v1/sync/changes?sync_root_id=" + root_id_ +
+                                 "&cursor=" + std::to_string(event_seq - 1),
                              bearer(token_));
     ASSERT_TRUE(page.has_value());
     const auto body = page->json();

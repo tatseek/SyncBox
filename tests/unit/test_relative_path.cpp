@@ -1,7 +1,7 @@
-#include <gtest/gtest.h>
-
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/models/relative_path.hpp"
 
@@ -78,9 +78,7 @@ TEST(RelativePath, OrderingIsCaseIndependent) {
 
 // --- rejection at the boundary (spec 16.2) ---------------------------------
 
-TEST(RelativePath, RejectsEmpty) {
-    rejects("", PathError::Empty);
-}
+TEST(RelativePath, RejectsEmpty) { rejects("", PathError::Empty); }
 
 TEST(RelativePath, RejectsAbsolutePaths) {
     rejects("/etc/passwd", PathError::Absolute);
@@ -150,10 +148,10 @@ TEST(RelativePath, RejectsOverlongPaths) {
 }
 
 TEST(RelativePath, EveryErrorHasADescription) {
-    for (const auto e : {PathError::Empty, PathError::Absolute, PathError::DotComponent,
-                         PathError::TraversalComponent, PathError::EmptyComponent,
-                         PathError::TrailingDotOrSpace, PathError::ReservedName,
-                         PathError::IllegalCharacter, PathError::TooLong}) {
+    for (const auto e :
+         {PathError::Empty, PathError::Absolute, PathError::DotComponent,
+          PathError::TraversalComponent, PathError::EmptyComponent, PathError::TrailingDotOrSpace,
+          PathError::ReservedName, PathError::IllegalCharacter, PathError::TooLong}) {
         EXPECT_FALSE(syncbox::models::describe(e).empty());
         EXPECT_NE(syncbox::models::describe(e), "unknown path error");
     }

@@ -6,9 +6,9 @@
 /// time, or a client retrying through a flaky link fills the directory with
 /// near-identical files.
 
-#include <gtest/gtest.h>
-
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/models/conflict_name.hpp"
 
@@ -25,8 +25,9 @@ RelativePath path(std::string_view text) {
     return *made;
 }
 
-constexpr std::string_view kHash = "3f9a1c22deadbeef0011223344556677"
-                                   "8899aabbccddeeff00112233445566aa";
+constexpr std::string_view kHash =
+    "3f9a1c22deadbeef0011223344556677"
+    "8899aabbccddeeff00112233445566aa";
 
 }  // namespace
 
@@ -94,8 +95,8 @@ TEST(ConflictName, FallsBackAgainWhenEvenTheIdIsUnusable) {
 
 TEST(ConflictName, TheResultIsAValidRelativePath) {
     // A device name is user-supplied text on its way to becoming a filename.
-    for (const std::string_view label : {"../../etc", "C:\\windows", "CON", "a\"b|c?d*e",
-                                         "trailing...", "   "}) {
+    for (const std::string_view label :
+         {"../../etc", "C:\\windows", "CON", "a\"b|c?d*e", "trailing...", "   "}) {
         auto result = make_conflict_path(path("dir/file.txt"), label, kHash, "id");
         ASSERT_TRUE(result.has_value()) << "rejected for label: " << label;
 

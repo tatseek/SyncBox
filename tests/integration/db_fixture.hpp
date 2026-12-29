@@ -10,13 +10,12 @@
 ///
 ///   $env:SYNCBOX_TEST_DATABASE_URL = "postgresql://syncbox:pw@127.0.0.1:5432/syncbox"
 
-#include <gtest/gtest.h>
-
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
 
+#include <gtest/gtest.h>
 #include <pqxx/pqxx>
 
 #include "syncbox/db/connection_pool.hpp"

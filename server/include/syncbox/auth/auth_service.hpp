@@ -29,7 +29,7 @@ enum class AuthFailure {
     InvalidEmail,
     TokenInvalid,
     TokenExpired,
-    TokenReused,       ///< A rotated token came back: it leaked.
+    TokenReused,  ///< A rotated token came back: it leaked.
     DeviceRevoked,
     NotAuthenticated,  ///< No credential was presented at all.
     Internal,
@@ -46,7 +46,7 @@ struct Principal {
 
 struct TokenPair {
     std::string access_token;
-    std::string refresh_token;   ///< Returned once. Only its hash is stored.
+    std::string refresh_token;  ///< Returned once. Only its hash is stored.
     std::int64_t access_expires_at{0};
     std::int64_t refresh_expires_at{0};
     std::string device_id;

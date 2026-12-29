@@ -61,7 +61,7 @@ enum class ChunkReadError {
 /// A short read is an error rather than a smaller chunk: the file was
 /// modified while it was being uploaded, and sending what is left would
 /// commit a version that never existed on disk.
-[[nodiscard]] Expected<std::string, ChunkReadError> read_chunk(
-    const std::filesystem::path& path, const ChunkSpec& spec);
+[[nodiscard]] Expected<std::string, ChunkReadError> read_chunk(const std::filesystem::path& path,
+                                                               const ChunkSpec& spec);
 
 }  // namespace syncbox::transfer

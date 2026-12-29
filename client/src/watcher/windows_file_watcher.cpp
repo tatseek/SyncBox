@@ -15,16 +15,11 @@ namespace syncbox::watcher {
 
 std::string_view describe(WatchError error) noexcept {
     switch (error) {
-        case WatchError::RootMissing:
-            return "the watched directory does not exist";
-        case WatchError::RootNotDirectory:
-            return "the watched path is not a directory";
-        case WatchError::AccessDenied:
-            return "access to the watched directory was denied";
-        case WatchError::AlreadyRunning:
-            return "the watcher is already running";
-        case WatchError::PlatformFailure:
-            return "the platform notification API reported a failure";
+        case WatchError::RootMissing: return "the watched directory does not exist";
+        case WatchError::RootNotDirectory: return "the watched path is not a directory";
+        case WatchError::AccessDenied: return "access to the watched directory was denied";
+        case WatchError::AlreadyRunning: return "the watcher is already running";
+        case WatchError::PlatformFailure: return "the platform notification API reported a failure";
         case WatchError::Unsupported:
             return "no filesystem watcher is implemented for this platform";
     }
@@ -44,12 +39,9 @@ constexpr DWORD kBufferBytes = 64 * 1024;
 
 /// Changes worth hearing about. Deliberately excludes LAST_ACCESS, which
 /// fires on reads and would turn every scan into a storm of events.
-constexpr DWORD kNotifyFilter = FILE_NOTIFY_CHANGE_FILE_NAME |
-                                FILE_NOTIFY_CHANGE_DIR_NAME |
-                                FILE_NOTIFY_CHANGE_ATTRIBUTES |
-                                FILE_NOTIFY_CHANGE_SIZE |
-                                FILE_NOTIFY_CHANGE_LAST_WRITE |
-                                FILE_NOTIFY_CHANGE_CREATION;
+constexpr DWORD kNotifyFilter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
+                                FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE |
+                                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION;
 
 /// Converts a UTF-16 run of @p length_bytes to UTF-8.
 /// The name in FILE_NOTIFY_INFORMATION is not null-terminated, so the length
@@ -65,8 +57,7 @@ constexpr DWORD kNotifyFilter = FILE_NOTIFY_CHANGE_FILE_NAME |
         return {};
     }
     std::string out(static_cast<std::size_t>(needed), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, data, wide_chars, out.data(), needed, nullptr,
-                          nullptr);
+    ::WideCharToMultiByte(CP_UTF8, 0, data, wide_chars, out.data(), needed, nullptr, nullptr);
     return out;
 }
 
@@ -74,7 +65,7 @@ constexpr DWORD kNotifyFilter = FILE_NOTIFY_CHANGE_FILE_NAME |
 /// treated as "nothing to close", since the two APIs disagree about which
 /// they return on failure.
 class HandleGuard {
-  public:
+public:
     explicit HandleGuard(HANDLE handle = nullptr) noexcept : handle_(handle) {}
     ~HandleGuard() { reset(); }
 
@@ -93,7 +84,7 @@ class HandleGuard {
         return handle_ != nullptr && handle_ != INVALID_HANDLE_VALUE;
     }
 
-  private:
+private:
     HANDLE handle_;
 };
 
@@ -104,7 +95,7 @@ class HandleGuard {
 /// read, and a manual-reset stop event, so stop() does not have to wait for
 /// the next filesystem change to be noticed.
 class WindowsFileWatcher final : public FileWatcher {
-  public:
+public:
     explicit WindowsFileWatcher(std::filesystem::path root) : root_(std::move(root)) {}
 
     ~WindowsFileWatcher() override { stop(); }
@@ -127,8 +118,8 @@ class WindowsFileWatcher final : public FileWatcher {
         // the read be cancelled without waiting for a change to arrive.
         HANDLE directory = ::CreateFileW(
             root_.c_str(), FILE_LIST_DIRECTORY,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
 
         if (directory == INVALID_HANDLE_VALUE) {
             return Unexpected<WatchError>{::GetLastError() == ERROR_ACCESS_DENIED
@@ -207,11 +198,9 @@ class WindowsFileWatcher final : public FileWatcher {
         return running_.load(std::memory_order_acquire);
     }
 
-    [[nodiscard]] const std::filesystem::path& root() const noexcept override {
-        return root_;
-    }
+    [[nodiscard]] const std::filesystem::path& root() const noexcept override { return root_; }
 
-  private:
+private:
     /// Drains notifications until stop is signalled.
     ///
     /// @param ready satisfied once the first read is issued, or with false if
@@ -235,8 +224,8 @@ class WindowsFileWatcher final : public FileWatcher {
 
             DWORD returned = 0;
             const BOOL issued = ::ReadDirectoryChangesW(
-                directory_.get(), buffer.data(), kBufferBytes, TRUE /* subtree */,
-                kNotifyFilter, &returned, &overlapped, nullptr);
+                directory_.get(), buffer.data(), kBufferBytes, TRUE /* subtree */, kNotifyFilter,
+                &returned, &overlapped, nullptr);
 
             if (issued == FALSE) {
                 // The buffer overflowed before the read was even issued.
@@ -251,8 +240,7 @@ class WindowsFileWatcher final : public FileWatcher {
             announce(true);
 
             const HANDLE waits[] = {io_event_.get(), stop_event_.get()};
-            const DWORD which =
-                ::WaitForMultipleObjects(2, waits, FALSE /* any */, INFINITE);
+            const DWORD which = ::WaitForMultipleObjects(2, waits, FALSE /* any */, INFINITE);
 
             if (which != WAIT_OBJECT_0) {
                 // Stop signalled, or the wait failed. Cancel the outstanding
@@ -266,8 +254,7 @@ class WindowsFileWatcher final : public FileWatcher {
             }
 
             DWORD bytes = 0;
-            if (::GetOverlappedResult(directory_.get(), &overlapped, &bytes, FALSE) ==
-                FALSE) {
+            if (::GetOverlappedResult(directory_.get(), &overlapped, &bytes, FALSE) == FALSE) {
                 if (::GetLastError() == ERROR_NOTIFY_ENUM_DIR) {
                     emit(FileEvent::overflow());
                     continue;
@@ -296,8 +283,7 @@ class WindowsFileWatcher final : public FileWatcher {
         // The pair can straddle two buffers, so the pending half is a member
         // rather than a local.
         while (offset < bytes) {
-            const auto* info =
-                reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(base + offset);
+            const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(base + offset);
 
             const std::string name = to_utf8(info->FileName, info->FileNameLength);
             auto path = models::RelativePath::make(name);
@@ -317,16 +303,14 @@ class WindowsFileWatcher final : public FileWatcher {
                     break;
                 case FILE_ACTION_RENAMED_OLD_NAME:
                     flush_pending_rename_as_delete();
-                    pending_rename_ = path.has_value()
-                                          ? std::optional<models::RelativePath>{*path}
-                                          : std::nullopt;
+                    pending_rename_ = path.has_value() ? std::optional<models::RelativePath>{*path}
+                                                       : std::nullopt;
                     has_pending_rename_ = true;
                     break;
                 case FILE_ACTION_RENAMED_NEW_NAME: {
                     FileEvent event;
                     event.observed_at = std::chrono::steady_clock::now();
-                    if (has_pending_rename_ && pending_rename_.has_value() &&
-                        path.has_value()) {
+                    if (has_pending_rename_ && pending_rename_.has_value() && path.has_value()) {
                         event.kind = EventKind::Renamed;
                         event.old_path = std::move(pending_rename_);
                         event.path = *path;
@@ -346,8 +330,7 @@ class WindowsFileWatcher final : public FileWatcher {
                     }
                     break;
                 }
-                default:
-                    break;
+                default: break;
             }
 
             if (info->NextEntryOffset == 0) {
@@ -373,8 +356,7 @@ class WindowsFileWatcher final : public FileWatcher {
         pending_rename_.reset();
     }
 
-    void emit_with_path(EventKind kind,
-                        Expected<models::RelativePath, models::PathError> path) {
+    void emit_with_path(EventKind kind, Expected<models::RelativePath, models::PathError> path) {
         // A path the validator rejects cannot be synchronized, so there is
         // nothing useful to report about it (ADR-005). The periodic rescan
         // records it as an issue, which is where it belongs.
@@ -420,8 +402,7 @@ Expected<std::unique_ptr<FileWatcher>, WatchError> make_file_watcher(
 
 bool file_watcher_supported() noexcept { return false; }
 
-Expected<std::unique_ptr<FileWatcher>, WatchError> make_file_watcher(
-    const std::filesystem::path&) {
+Expected<std::unique_ptr<FileWatcher>, WatchError> make_file_watcher(const std::filesystem::path&) {
     // inotify and FSEvents backends are planned (spec section 11.2).
     return Unexpected<WatchError>{WatchError::Unsupported};
 }

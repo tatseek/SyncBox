@@ -13,12 +13,12 @@ namespace syncbox::watcher {
 
 /// Why a watcher could not start.
 enum class WatchError {
-    RootMissing,      ///< The directory does not exist.
-    RootNotDirectory, ///< The path exists but is not a directory.
-    AccessDenied,     ///< The process may not watch this directory.
-    AlreadyRunning,   ///< start() called on a running watcher.
-    PlatformFailure,  ///< The platform API refused for another reason.
-    Unsupported,      ///< No watcher backend exists for this platform.
+    RootMissing,       ///< The directory does not exist.
+    RootNotDirectory,  ///< The path exists but is not a directory.
+    AccessDenied,      ///< The process may not watch this directory.
+    AlreadyRunning,    ///< start() called on a running watcher.
+    PlatformFailure,   ///< The platform API refused for another reason.
+    Unsupported,       ///< No watcher backend exists for this platform.
 };
 
 [[nodiscard]] std::string_view describe(WatchError error) noexcept;
@@ -46,7 +46,7 @@ enum class WatchError {
 /// Implementations are not required to be thread-safe beyond this: `start()`
 /// and `stop()` must be called from one thread.
 class FileWatcher {
-  public:
+public:
     using EventCallback = std::function<void(const FileEvent&)>;
 
     virtual ~FileWatcher() = default;
@@ -67,7 +67,7 @@ class FileWatcher {
     /// The directory being watched.
     [[nodiscard]] virtual const std::filesystem::path& root() const noexcept = 0;
 
-  protected:
+protected:
     FileWatcher() = default;
 };
 

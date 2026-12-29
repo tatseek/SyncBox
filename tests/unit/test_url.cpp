@@ -6,9 +6,7 @@ using syncbox::http::parse_target;
 using syncbox::http::percent_decode;
 using syncbox::http::split_path;
 
-TEST(PercentDecode, PassesThroughPlainText) {
-    EXPECT_EQ(percent_decode("hello"), "hello");
-}
+TEST(PercentDecode, PassesThroughPlainText) { EXPECT_EQ(percent_decode("hello"), "hello"); }
 
 TEST(PercentDecode, DecodesEscapes) {
     EXPECT_EQ(percent_decode("a%2Fb"), "a/b");

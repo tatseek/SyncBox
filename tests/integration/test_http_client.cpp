@@ -5,13 +5,12 @@
 /// tested against each other: a disagreement about keep-alive, HEAD or status
 /// handling shows up here rather than in M4.
 
-#include <gtest/gtest.h>
-
 #include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
 
+#include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 #include "syncbox/http/router.hpp"

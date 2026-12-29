@@ -14,10 +14,10 @@ namespace syncbox::utilities {
 
 /// Why hashing failed.
 enum class HashError {
-    OpenFailed,   ///< The file could not be opened (missing, locked, denied).
-    ReadFailed,   ///< An I/O error occurred part-way through.
+    OpenFailed,       ///< The file could not be opened (missing, locked, denied).
+    ReadFailed,       ///< An I/O error occurred part-way through.
     NotARegularFile,  ///< The target is a directory, device or similar.
-    DigestFailed, ///< The underlying digest implementation reported an error.
+    DigestFailed,     ///< The underlying digest implementation reported an error.
 };
 
 [[nodiscard]] std::string_view describe(HashError error) noexcept;
@@ -32,7 +32,7 @@ enum class HashError {
 /// Not thread-safe. Move-only: a digest in progress has unique ownership of
 /// its underlying context.
 class Sha256 {
-  public:
+public:
     /// Length of a hex digest: 32 bytes, two characters each.
     static constexpr std::size_t kHexLength = 64;
 
@@ -54,7 +54,7 @@ class Sha256 {
     /// The object must not be used afterwards.
     [[nodiscard]] std::string finish();
 
-  private:
+private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
@@ -66,8 +66,8 @@ class Sha256 {
 ///                  against cache pressure; benchmark before changing it
 ///                  (spec section 19).
 /// @returns 64 lowercase hex characters, or why it failed.
-[[nodiscard]] Expected<std::string, HashError> sha256_file(
-    const std::filesystem::path& path, std::size_t block_size = 64 * 1024);
+[[nodiscard]] Expected<std::string, HashError> sha256_file(const std::filesystem::path& path,
+                                                           std::size_t block_size = 64 * 1024);
 
 /// Hashes a buffer already in memory. For tests and small payloads.
 [[nodiscard]] std::string sha256_bytes(std::span<const std::byte> data);

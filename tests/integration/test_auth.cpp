@@ -3,10 +3,9 @@
 /// from docs/04-database/schema.md: refresh-token reuse must burn the chain
 /// and the device.
 
-#include "db_fixture.hpp"
-
 #include <atomic>
 
+#include "db_fixture.hpp"
 #include "syncbox/auth/auth_service.hpp"
 #include "syncbox/db/repositories.hpp"
 
@@ -38,8 +37,7 @@ protected:
         config.revocation_cache_ttl = std::chrono::seconds{0};
 
         now_ = 1'700'000'000;
-        service_ = std::make_unique<AuthService>(pool_, config,
-                                                 [this] { return now_.load(); });
+        service_ = std::make_unique<AuthService>(pool_, config, [this] { return now_.load(); });
     }
 
     std::unique_ptr<AuthService> service_;
@@ -82,8 +80,8 @@ TEST_F(AuthTest, PasswordIsNeverStoredInPlaintext) {
 
     auto lease = pool_->acquire();
     pqxx::work tx{**lease};
-    const auto row = tx.exec("SELECT password_hash FROM users WHERE id = $1",
-                             pqxx::params{pair->user_id});
+    const auto row =
+        tx.exec("SELECT password_hash FROM users WHERE id = $1", pqxx::params{pair->user_id});
     const auto stored = row.one_row()[0].as<std::string>();
 
     EXPECT_NE(stored, kPassword);
@@ -112,8 +110,8 @@ TEST_F(AuthTest, MalformedEmailIsRejected) {
 }
 
 TEST_F(AuthTest, LoginSucceedsWithCorrectPassword) {
-    ASSERT_TRUE(service_->register_user("login@example.com", kPassword, "a", "windows")
-                    .has_value());
+    ASSERT_TRUE(
+        service_->register_user("login@example.com", kPassword, "a", "windows").has_value());
 
     auto pair = service_->login("login@example.com", kPassword, "second-device", "linux");
     ASSERT_TRUE(pair.has_value()) << static_cast<int>(pair.error());
@@ -121,11 +119,10 @@ TEST_F(AuthTest, LoginSucceedsWithCorrectPassword) {
 }
 
 TEST_F(AuthTest, WrongPasswordAndUnknownEmailGiveTheSameAnswer) {
-    ASSERT_TRUE(service_->register_user("real@example.com", kPassword, "a", "windows")
-                    .has_value());
+    ASSERT_TRUE(service_->register_user("real@example.com", kPassword, "a", "windows").has_value());
 
-    auto wrong_password = service_->login("real@example.com", "wrong-password-here", "d",
-                                          "windows");
+    auto wrong_password =
+        service_->login("real@example.com", "wrong-password-here", "d", "windows");
     auto unknown_email = service_->login("ghost@example.com", kPassword, "d", "windows");
 
     ASSERT_FALSE(wrong_password.has_value());
@@ -170,8 +167,7 @@ TEST_F(AuthTest, Invariant6_ReusingARotatedTokenBurnsTheChainAndTheDevice) {
 
     // The legitimate holder's current token is dead too.
     auto legitimate = service_->refresh(second->refresh_token);
-    ASSERT_FALSE(legitimate.has_value())
-        << "the chain survived a detected leak";
+    ASSERT_FALSE(legitimate.has_value()) << "the chain survived a detected leak";
 
     // And the access token stops working, because the device is revoked.
     auto principal = service_->authenticate(second->access_token);
@@ -180,9 +176,9 @@ TEST_F(AuthTest, Invariant6_ReusingARotatedTokenBurnsTheChainAndTheDevice) {
 
     auto lease = pool_->acquire();
     pqxx::work tx{**lease};
-    const auto live = tx.exec(
-        "SELECT count(*) FROM refresh_tokens WHERE device_id = $1 AND revoked_at IS NULL",
-        pqxx::params{first->device_id});
+    const auto live =
+        tx.exec("SELECT count(*) FROM refresh_tokens WHERE device_id = $1 AND revoked_at IS NULL",
+                pqxx::params{first->device_id});
     EXPECT_EQ(live.one_row()[0].as<int>(), 0) << "a live refresh token survived";
 
     const auto device = tx.exec("SELECT revoked_at IS NOT NULL FROM devices WHERE id = $1",

@@ -5,13 +5,13 @@
 /// complete, so they are asserted as equalities rather than observed through
 /// a transfer.
 
-#include <gtest/gtest.h>
-
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <numeric>
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/transfer/chunker.hpp"
 

@@ -24,9 +24,7 @@ bool is_hex(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
-char to_lower_hex(char c) {
-    return (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c;
-}
+char to_lower_hex(char c) { return (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c; }
 
 }  // namespace
 
@@ -42,10 +40,8 @@ std::string generate_uuid() {
 
     std::array<char, 37> buffer{};
     std::snprintf(buffer.data(), buffer.size(), "%08x-%04x-%04x-%04x-%012llx",
-                  static_cast<unsigned>(high >> 32),
-                  static_cast<unsigned>((high >> 16) & 0xFFFF),
-                  static_cast<unsigned>(high & 0xFFFF),
-                  static_cast<unsigned>(low >> 48),
+                  static_cast<unsigned>(high >> 32), static_cast<unsigned>((high >> 16) & 0xFFFF),
+                  static_cast<unsigned>(high & 0xFFFF), static_cast<unsigned>(low >> 48),
                   static_cast<unsigned long long>(low & 0xFFFFFFFFFFFFull));
 
     return std::string{buffer.data()};

@@ -62,8 +62,8 @@ DbResult<models::UploadSession> create(pqxx::work& tx, const models::UploadSessi
                          session.sync_root_id, session.relative_path, session.base_version_id,
                          session.expected_size, session.expected_hash, session.chunk_size,
                          session.chunk_count, std::string{models::to_string(session.status)},
-                         session.idempotency_key,
-                         static_cast<std::int64_t>(session.expires_at), session.on_conflict});
+                         session.idempotency_key, static_cast<std::int64_t>(session.expires_at),
+                         session.on_conflict});
         return read_session(result.one_row());
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};
@@ -102,10 +102,10 @@ DbResult<std::optional<models::UploadSession>> find_by_idempotency_key(pqxx::wor
 DbResult<bool> transition(pqxx::work& tx, std::string_view id, models::UploadStatus expected,
                           models::UploadStatus next) {
     try {
-        const auto result = tx.exec(
-            "UPDATE upload_sessions SET status = $3 WHERE id = $1 AND status = $2",
-            pqxx::params{std::string{id}, std::string{models::to_string(expected)},
-                         std::string{models::to_string(next)}});
+        const auto result =
+            tx.exec("UPDATE upload_sessions SET status = $3 WHERE id = $1 AND status = $2",
+                    pqxx::params{std::string{id}, std::string{models::to_string(expected)},
+                                 std::string{models::to_string(next)}});
         return result.affected_rows() > 0;
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};
@@ -164,11 +164,11 @@ DbResult<std::vector<models::UploadChunk>> list(pqxx::work& tx, std::string_view
     if (!is_uuid(session_id)) return std::vector<models::UploadChunk>{};
     try {
         std::vector<models::UploadChunk> chunks;
-        for (const auto& row : tx.exec(
-                 "SELECT upload_session_id, chunk_index, chunk_hash, size_bytes, "
-                 "       extract(epoch from received_at)::bigint "
-                 "FROM upload_chunks WHERE upload_session_id = $1 ORDER BY chunk_index",
-                 pqxx::params{std::string{session_id}})) {
+        for (const auto& row :
+             tx.exec("SELECT upload_session_id, chunk_index, chunk_hash, size_bytes, "
+                     "       extract(epoch from received_at)::bigint "
+                     "FROM upload_chunks WHERE upload_session_id = $1 ORDER BY chunk_index",
+                     pqxx::params{std::string{session_id}})) {
             models::UploadChunk chunk;
             chunk.upload_session_id = row[0].as<std::string>();
             chunk.chunk_index = row[1].as<std::int32_t>();

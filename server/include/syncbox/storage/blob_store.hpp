@@ -52,7 +52,7 @@ using StorageResult = Expected<T, StorageError>;
 
 /// What an assembly produced.
 struct AssembledBlob {
-    std::string content_hash;     ///< Recomputed from the bytes, not copied from the request.
+    std::string content_hash;  ///< Recomputed from the bytes, not copied from the request.
     std::uint64_t size_bytes{0};
     bool already_present{false};  ///< The blob existed; the assembled copy was discarded.
 };

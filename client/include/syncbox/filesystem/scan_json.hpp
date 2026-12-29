@@ -1,8 +1,8 @@
 #pragma once
 
-#include <nlohmann/json.hpp>
-
 #include <string>
+
+#include <nlohmann/json.hpp>
 
 #include "syncbox/filesystem/scanner.hpp"
 #include "syncbox/utilities/expected.hpp"
@@ -32,7 +32,6 @@ inline constexpr int kScanSchemaVersion = 1;
 [[nodiscard]] Expected<ScanResult, std::string> from_json(const nlohmann::json& document);
 
 /// Reads and parses a scan from a file.
-[[nodiscard]] Expected<ScanResult, std::string> read_scan_file(
-    const std::filesystem::path& path);
+[[nodiscard]] Expected<ScanResult, std::string> read_scan_file(const std::filesystem::path& path);
 
 }  // namespace syncbox::filesystem

@@ -27,12 +27,12 @@ constexpr std::size_t kMaxErrorBody = 64 * 1024;
 
 bhttp::verb to_beast_verb(Method method) {
     switch (method) {
-        case Method::Get:    return bhttp::verb::get;
-        case Method::Post:   return bhttp::verb::post;
-        case Method::Put:    return bhttp::verb::put;
-        case Method::Patch:  return bhttp::verb::patch;
+        case Method::Get: return bhttp::verb::get;
+        case Method::Post: return bhttp::verb::post;
+        case Method::Put: return bhttp::verb::put;
+        case Method::Patch: return bhttp::verb::patch;
         case Method::Delete: return bhttp::verb::delete_;
-        case Method::Head:   return bhttp::verb::head;
+        case Method::Head: return bhttp::verb::head;
     }
     return bhttp::verb::get;
 }
@@ -57,12 +57,12 @@ TransportErrorKind classify(const beast::error_code& ec, bool connected) {
 
 std::string_view to_string(TransportErrorKind kind) {
     switch (kind) {
-        case TransportErrorKind::Resolve:       return "resolve";
-        case TransportErrorKind::Connect:       return "connect";
-        case TransportErrorKind::Timeout:       return "timeout";
-        case TransportErrorKind::Protocol:      return "protocol";
-        case TransportErrorKind::TooLarge:      return "too_large";
-        case TransportErrorKind::Io:            return "io";
+        case TransportErrorKind::Resolve: return "resolve";
+        case TransportErrorKind::Connect: return "connect";
+        case TransportErrorKind::Timeout: return "timeout";
+        case TransportErrorKind::Protocol: return "protocol";
+        case TransportErrorKind::TooLarge: return "too_large";
+        case TransportErrorKind::Io: return "io";
         case TransportErrorKind::Configuration: return "configuration";
     }
     return "io";
@@ -88,9 +88,7 @@ struct HttpClient::Impl {
 
     explicit Impl(ClientConfig cfg) : config(std::move(cfg)) {}
 
-    double next_random01() {
-        return std::uniform_real_distribution<double>{0.0, 1.0}(rng);
-    }
+    double next_random01() { return std::uniform_real_distribution<double>{0.0, 1.0}(rng); }
 
     void disconnect() {
         if (stream) {
@@ -111,8 +109,7 @@ struct HttpClient::Impl {
 
         beast::error_code ec;
         tcp::resolver resolver{io};
-        const auto endpoints =
-            resolver.resolve(config.host, std::to_string(config.port), ec);
+        const auto endpoints = resolver.resolve(config.host, std::to_string(config.port), ec);
         if (ec) {
             return Unexpected<TransportError>{
                 TransportError{TransportErrorKind::Resolve,
@@ -124,11 +121,11 @@ struct HttpClient::Impl {
         stream->connect(endpoints, ec);
         if (ec) {
             stream.reset();
-            return Unexpected<TransportError>{
-                TransportError{classify(ec, /*connected=*/false),
-                               "cannot connect to " + config.host + ":" +
-                                   std::to_string(config.port) + ": " + ec.message(),
-                               1}};
+            return Unexpected<TransportError>{TransportError{classify(ec, /*connected=*/false),
+                                                             "cannot connect to " + config.host +
+                                                                 ":" + std::to_string(config.port) +
+                                                                 ": " + ec.message(),
+                                                             1}};
         }
 
         connected = true;
@@ -248,9 +245,9 @@ struct HttpClient::Impl {
             out.open(destination, std::ios::binary | std::ios::trunc);
             if (!out) {
                 disconnect();
-                return Unexpected<TransportError>{TransportError{
-                    TransportErrorKind::Configuration,
-                    "cannot open " + destination.string() + " for writing", 1}};
+                return Unexpected<TransportError>{
+                    TransportError{TransportErrorKind::Configuration,
+                                   "cannot open " + destination.string() + " for writing", 1}};
             }
         }
 
@@ -288,8 +285,7 @@ struct HttpClient::Impl {
                 std::error_code ignored;
                 std::filesystem::remove(destination, ignored);
                 return Unexpected<TransportError>{TransportError{
-                    TransportErrorKind::TooLarge,
-                    "the response exceeded max_download_bytes", 1}};
+                    TransportErrorKind::TooLarge, "the response exceeded max_download_bytes", 1}};
             }
 
             if (to_file) {
@@ -335,8 +331,7 @@ struct HttpClient::Impl {
 
 // ---------------------------------------------------------------------------
 
-HttpClient::HttpClient(ClientConfig config)
-    : impl_(std::make_unique<Impl>(std::move(config))) {}
+HttpClient::HttpClient(ClientConfig config) : impl_(std::make_unique<Impl>(std::move(config))) {}
 
 HttpClient::~HttpClient() { impl_->disconnect(); }
 

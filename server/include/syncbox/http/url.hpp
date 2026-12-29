@@ -32,8 +32,8 @@ std::vector<std::string> split_path(std::string_view path);
 
 /// A request target split into its path and query parts.
 struct TargetParts {
-    std::string path;                                             ///< Decoded, with escapes resolved.
-    std::vector<std::pair<std::string, std::string>> query;       ///< Decoded, in order of appearance.
+    std::string path;                                        ///< Decoded, with escapes resolved.
+    std::vector<std::pair<std::string, std::string>> query;  ///< Decoded, in order of appearance.
 };
 
 /// Splits a raw request target such as `/api/v1/files?cursor=12&limit=50`.

@@ -21,13 +21,9 @@ Problem unauthorized(std::string message) {
     return {401, "unauthorized", std::move(message), nullptr};
 }
 
-Problem forbidden(std::string message) {
-    return {403, "forbidden", std::move(message), nullptr};
-}
+Problem forbidden(std::string message) { return {403, "forbidden", std::move(message), nullptr}; }
 
-Problem not_found(std::string message) {
-    return {404, "not_found", std::move(message), nullptr};
-}
+Problem not_found(std::string message) { return {404, "not_found", std::move(message), nullptr}; }
 
 Problem method_not_allowed(std::string allow) {
     return {405, "method_not_allowed", "Method not allowed for this resource",

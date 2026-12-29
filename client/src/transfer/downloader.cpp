@@ -37,12 +37,12 @@ void discard(const std::filesystem::path& path) {
 
 std::string_view to_string(DownloadFailure failure) {
     switch (failure) {
-        case DownloadFailure::Unauthorized:  return "unauthorized";
-        case DownloadFailure::NotFound:      return "not_found";
-        case DownloadFailure::Transport:     return "transport";
-        case DownloadFailure::HashMismatch:  return "hash_mismatch";
-        case DownloadFailure::SizeMismatch:  return "size_mismatch";
-        case DownloadFailure::CannotWrite:   return "cannot_write";
+        case DownloadFailure::Unauthorized: return "unauthorized";
+        case DownloadFailure::NotFound: return "not_found";
+        case DownloadFailure::Transport: return "transport";
+        case DownloadFailure::HashMismatch: return "hash_mismatch";
+        case DownloadFailure::SizeMismatch: return "size_mismatch";
+        case DownloadFailure::CannotWrite: return "cannot_write";
         case DownloadFailure::CannotReplace: return "cannot_replace";
     }
     return "transport";
@@ -59,9 +59,9 @@ Expected<DownloadOutcome, DownloadError> Downloader::download(const DownloadRequ
     if (!directory.empty() && !std::filesystem::exists(directory, ec)) {
         std::filesystem::create_directories(directory, ec);
         if (ec) {
-            return Unexpected<DownloadError>{DownloadError{
-                DownloadFailure::CannotWrite,
-                "cannot create " + directory.string() + ": " + ec.message(), 0}};
+            return Unexpected<DownloadError>{
+                DownloadError{DownloadFailure::CannotWrite,
+                              "cannot create " + directory.string() + ": " + ec.message(), 0}};
         }
     }
 
@@ -94,8 +94,7 @@ Expected<DownloadOutcome, DownloadError> Downloader::download(const DownloadRequ
 
         std::string message = "the server answered " + std::to_string(response->status);
         const auto json = nlohmann::json::parse(response->body, nullptr, false);
-        if (!json.is_discarded() && json.contains("error") &&
-            json["error"].contains("message")) {
+        if (!json.is_discarded() && json.contains("error") && json["error"].contains("message")) {
             message = json["error"]["message"].get<std::string>();
         }
         return Unexpected<DownloadError>{DownloadError{kind, std::move(message), response->status}};
@@ -104,11 +103,11 @@ Expected<DownloadOutcome, DownloadError> Downloader::download(const DownloadRequ
     // Step 2: verify before anything is put in place.
     if (request.expected_size && *request.expected_size != response->bytes_written) {
         discard(temporary);
-        return Unexpected<DownloadError>{DownloadError{
-            DownloadFailure::SizeMismatch,
-            "received " + std::to_string(response->bytes_written) + " bytes, expected " +
-                std::to_string(*request.expected_size),
-            response->status}};
+        return Unexpected<DownloadError>{
+            DownloadError{DownloadFailure::SizeMismatch,
+                          "received " + std::to_string(response->bytes_written) +
+                              " bytes, expected " + std::to_string(*request.expected_size),
+                          response->status}};
     }
 
     auto actual = utilities::sha256_file(temporary);
@@ -135,8 +134,7 @@ Expected<DownloadOutcome, DownloadError> Downloader::download(const DownloadRequ
         discard(temporary);
         return Unexpected<DownloadError>{DownloadError{
             DownloadFailure::HashMismatch,
-            "the downloaded content hashes to " + *actual + ", not " + expected,
-            response->status}};
+            "the downloaded content hashes to " + *actual + ", not " + expected, response->status}};
     }
 
     // Step 3: replace. Up to this point the destination has not been touched,

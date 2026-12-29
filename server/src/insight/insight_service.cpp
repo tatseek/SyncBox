@@ -13,7 +13,7 @@ namespace {
 InsightFailure from_db(const db::DbError& error) {
     switch (error.kind) {
         case db::DbErrorKind::NotFound: return InsightFailure::NoSuchError;
-        default:                        return InsightFailure::Internal;
+        default: return InsightFailure::Internal;
     }
 }
 
@@ -22,9 +22,9 @@ InsightFailure from_db(const db::DbError& error) {
 std::string_view to_string(InsightFailure failure) {
     switch (failure) {
         case InsightFailure::NoSuchSyncRoot: return "no_such_sync_root";
-        case InsightFailure::NoSuchError:    return "no_such_error";
-        case InsightFailure::InvalidCursor:  return "invalid_cursor";
-        case InsightFailure::Internal:       return "internal";
+        case InsightFailure::NoSuchError: return "no_such_error";
+        case InsightFailure::InvalidCursor: return "invalid_cursor";
+        case InsightFailure::Internal: return "internal";
     }
     return "internal";
 }
@@ -38,7 +38,7 @@ struct InsightService::Impl {
     /// exist" give the same answer, matching SyncService: a dashboard
     /// endpoint must not become the one place where root ids can be probed.
     Expected<void, InsightFailure> check_root(pqxx::work& tx, std::string_view user_id,
-                                               std::string_view sync_root_id) const {
+                                              std::string_view sync_root_id) const {
         auto root = db::sync_roots::find_by_id(tx, sync_root_id);
         if (!root) return Unexpected<InsightFailure>{InsightFailure::Internal};
         if (!*root || (*root)->user_id != user_id) {
@@ -53,8 +53,7 @@ InsightService::InsightService(std::shared_ptr<db::ConnectionPool> pool)
 
 InsightService::~InsightService() = default;
 
-Expected<db::insight::Summary, InsightFailure> InsightService::summarize(
-    std::string_view user_id) {
+Expected<db::insight::Summary, InsightFailure> InsightService::summarize(std::string_view user_id) {
     auto lease = impl_->pool->acquire();
     if (!lease) return Unexpected<InsightFailure>{InsightFailure::Internal};
     pqxx::work tx{**lease};

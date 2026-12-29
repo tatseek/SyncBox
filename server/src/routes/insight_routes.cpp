@@ -13,15 +13,12 @@ using insight::InsightFailure;
 
 http::Problem to_problem(InsightFailure failure) {
     switch (failure) {
-        case InsightFailure::NoSuchSyncRoot:
-            return http::not_found("no such sync root");
-        case InsightFailure::NoSuchError:
-            return http::not_found("no such error");
+        case InsightFailure::NoSuchSyncRoot: return http::not_found("no such sync root");
+        case InsightFailure::NoSuchError: return http::not_found("no such error");
         case InsightFailure::InvalidCursor:
             return http::unprocessable(
                 "before_at, before_root and before_seq must be given together and be valid");
-        case InsightFailure::Internal:
-            return http::internal_error();
+        case InsightFailure::Internal: return http::internal_error();
     }
     return http::internal_error();
 }
@@ -40,9 +37,9 @@ std::int64_t integer_param(const http::Request& request, std::string_view name,
     const auto* begin = raw->data();
     const auto result = std::from_chars(begin, begin + raw->size(), value);
     if (result.ec != std::errc{} || result.ptr != begin + raw->size() || value < 0) {
-        throw http::HttpError{http::unprocessable(
-            "query parameter must be a non-negative integer",
-            nlohmann::json{{"parameter", std::string{name}}})};
+        throw http::HttpError{
+            http::unprocessable("query parameter must be a non-negative integer",
+                                nlohmann::json{{"parameter", std::string{name}}})};
     }
     return value;
 }
@@ -54,9 +51,8 @@ bool boolean_param(const http::Request& request, std::string_view name, bool fal
     if (!raw || raw->empty()) return fallback;
     if (*raw == "true" || *raw == "1") return true;
     if (*raw == "false" || *raw == "0") return false;
-    throw http::HttpError{http::unprocessable(
-        "query parameter must be true or false",
-        nlohmann::json{{"parameter", std::string{name}}})};
+    throw http::HttpError{http::unprocessable("query parameter must be true or false",
+                                              nlohmann::json{{"parameter", std::string{name}}})};
 }
 
 std::optional<std::string> uuid_param(const http::Request& request, std::string_view name) {
@@ -159,8 +155,7 @@ nlohmann::json error_json(const models::SyncError& error) {
 }
 
 /// Reads an optional UUID body field, rejecting a present-but-malformed one.
-std::optional<std::string> optional_uuid_field(const nlohmann::json& body,
-                                               std::string_view field) {
+std::optional<std::string> optional_uuid_field(const nlohmann::json& body, std::string_view field) {
     const std::string name{field};
     if (!body.contains(name) || body[name].is_null()) return std::nullopt;
     if (!body[name].is_string() || !is_uuid(body[name].get<std::string>())) {
@@ -175,8 +170,7 @@ std::optional<std::string> optional_uuid_field(const nlohmann::json& body,
 /// The device is taken from the token, never from the body: a client must
 /// not be able to file its failures against another device, which would let
 /// it make a machine the user trusts look broken.
-db::sync_errors::Report read_report(const auth::Principal& principal,
-                                    const nlohmann::json& body) {
+db::sync_errors::Report read_report(const auth::Principal& principal, const nlohmann::json& body) {
     db::sync_errors::Report report;
     report.user_id = principal.user_id;
     report.device_id = principal.device_id;
@@ -229,8 +223,7 @@ void register_insight_routes(http::Router& router, std::shared_ptr<auth::AuthSer
         const auto limit = integer_param(request, "limit", db::insight::kDefaultActivityLimit);
 
         auto page = insight->activity(
-            principal.user_id,
-            root_id ? std::optional<std::string_view>{*root_id} : std::nullopt,
+            principal.user_id, root_id ? std::optional<std::string_view>{*root_id} : std::nullopt,
             activity_cursor(request), static_cast<int>(limit));
         if (!page) fail(page.error());
 
@@ -274,9 +267,8 @@ void register_insight_routes(http::Router& router, std::shared_ptr<auth::AuthSer
 
         const std::string status = optional_string(body, "status", "failed", 16);
         if (status != "failed" && status != "recovered") {
-            throw http::HttpError{http::unprocessable(
-                "status must be \"failed\" or \"recovered\"",
-                nlohmann::json{{"status", status}})};
+            throw http::HttpError{http::unprocessable("status must be \"failed\" or \"recovered\"",
+                                                      nlohmann::json{{"status", status}})};
         }
 
         // A recovery carries no message: there is nothing to say about an

@@ -8,8 +8,6 @@
 /// can repair, so each is asserted directly rather than inferred from a
 /// successful sync.
 
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -17,8 +15,9 @@
 #include <string>
 #include <vector>
 
-#include "db_fixture.hpp"
+#include <gtest/gtest.h>
 
+#include "db_fixture.hpp"
 #include "syncbox/auth/auth_service.hpp"
 #include "syncbox/db/repositories.hpp"
 #include "syncbox/http/router.hpp"
@@ -152,8 +151,8 @@ protected:
 
     [[nodiscard]] nlohmann::json feed(const std::string& token, std::int64_t cursor,
                                       int limit = 0) {
-        std::string target = "/api/v1/sync/changes?sync_root_id=" + root_id_ +
-                             "&cursor=" + std::to_string(cursor);
+        std::string target =
+            "/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=" + std::to_string(cursor);
         if (limit > 0) target += "&limit=" + std::to_string(limit);
 
         auto response = client_->get(target, bearer(token));
@@ -224,8 +223,7 @@ TEST_F(SyncFeedTest, ACursorReturnsOnlyWhatFollowsIt) {
 TEST_F(SyncFeedTest, PagingNeverSkipsAndNeverRepeats) {
     constexpr int kFiles = 7;
     for (int i = 0; i < kFiles; ++i) {
-        ASSERT_TRUE(put(token_, "f" + std::to_string(i) + ".txt",
-                        "content " + std::to_string(i))
+        ASSERT_TRUE(put(token_, "f" + std::to_string(i) + ".txt", "content " + std::to_string(i))
                         .has_value());
     }
 
@@ -267,21 +265,20 @@ TEST_F(SyncFeedTest, TheLimitIsCappedByTheServer) {
     ASSERT_TRUE(put(token_, "a.txt", "one").has_value());
 
     auto response = client_->get(
-        "/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=0&limit=100000",
-        bearer(token_));
+        "/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=0&limit=100000", bearer(token_));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, 200) << response->body;
 }
 
 TEST_F(SyncFeedTest, AMalformedCursorIsRefusedRatherThanTreatedAsZero) {
     // Silently reading "abc" as 0 would replay the entire history.
-    auto response = client_->get(
-        "/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=abc", bearer(token_));
+    auto response = client_->get("/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=abc",
+                                 bearer(token_));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, 422) << response->body;
 
-    auto negative = client_->get(
-        "/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=-5", bearer(token_));
+    auto negative = client_->get("/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=-5",
+                                 bearer(token_));
     ASSERT_TRUE(negative.has_value());
     EXPECT_EQ(negative->status, 422) << negative->body;
 }
@@ -289,8 +286,8 @@ TEST_F(SyncFeedTest, AMalformedCursorIsRefusedRatherThanTreatedAsZero) {
 TEST_F(SyncFeedTest, AnotherUsersRootIsNotFound) {
     const auto other = register_device("stranger@example.com", "theirs");
 
-    auto response = client_->get("/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=0",
-                                 bearer(other));
+    auto response =
+        client_->get("/api/v1/sync/changes?sync_root_id=" + root_id_ + "&cursor=0", bearer(other));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, 404) << response->body;
 }
@@ -387,8 +384,8 @@ TEST_F(SyncFeedTest, ARenameCarriesBothPathsAndCreatesNoVersion) {
     // A rename changes no content, so it points at no version (ADR-007).
     EXPECT_FALSE(event.contains("version_id"));
 
-    auto versions = client_->get("/api/v1/files/" + uploaded->file_id + "/versions",
-                                 bearer(token_));
+    auto versions =
+        client_->get("/api/v1/files/" + uploaded->file_id + "/versions", bearer(token_));
     ASSERT_TRUE(versions.has_value());
     EXPECT_EQ((*versions->json())["versions"].size(), 1u)
         << "the rename created a version it should not have";
@@ -437,11 +434,11 @@ TEST_F(SyncFeedTest, ExpectedGenerationIsRequiredRatherThanDefaulted) {
     auto uploaded = put(token_, "a.txt", "content");
     ASSERT_TRUE(uploaded.has_value());
 
-    auto response = client_->post_json("/api/v1/sync/commit",
-                                       nlohmann::json{{"operation", "rename"},
-                                                      {"file_id", uploaded->file_id},
-                                                      {"new_path", "b.txt"}},
-                                       generate_uuid(), bearer(token_));
+    auto response = client_->post_json(
+        "/api/v1/sync/commit",
+        nlohmann::json{
+            {"operation", "rename"}, {"file_id", uploaded->file_id}, {"new_path", "b.txt"}},
+        generate_uuid(), bearer(token_));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, 422) << response->body;
 }
@@ -492,10 +489,10 @@ TEST_F(SyncFeedTest, AContentChangeIsNotAcceptedByTheMetadataEndpoint) {
     auto uploaded = put(token_, "a.txt", "content");
     ASSERT_TRUE(uploaded.has_value());
 
-    auto response = client_->post_json("/api/v1/sync/commit",
-                                       nlohmann::json{{"operation", "update"},
-                                                      {"file_id", uploaded->file_id}},
-                                       generate_uuid(), bearer(token_));
+    auto response =
+        client_->post_json("/api/v1/sync/commit",
+                           nlohmann::json{{"operation", "update"}, {"file_id", uploaded->file_id}},
+                           generate_uuid(), bearer(token_));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, 422) << response->body;
 }
@@ -552,8 +549,8 @@ TEST_F(SyncFeedTest, PreserveBothKeepsTheWinnerAndCopiesTheLoser) {
                                 {"base_version_id", base->version_id},
                                 {"on_conflict", "create_copy"}};
 
-    auto opened = client_->post_json("/api/v1/uploads", create, generate_uuid(),
-                                     bearer(second_token));
+    auto opened =
+        client_->post_json("/api/v1/uploads", create, generate_uuid(), bearer(second_token));
     ASSERT_TRUE(opened.has_value());
     ASSERT_EQ(opened->status, 201) << opened->body;
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
@@ -563,9 +560,9 @@ TEST_F(SyncFeedTest, PreserveBothKeepsTheWinnerAndCopiesTheLoser) {
     ASSERT_TRUE(put_chunk.has_value());
     ASSERT_EQ(put_chunk->status, 200) << put_chunk->body;
 
-    auto completed = client_->post_json("/api/v1/uploads/" + session + "/complete",
-                                        nlohmann::json::object(), generate_uuid(),
-                                        bearer(second_token));
+    auto completed =
+        client_->post_json("/api/v1/uploads/" + session + "/complete", nlohmann::json::object(),
+                           generate_uuid(), bearer(second_token));
     ASSERT_TRUE(completed.has_value());
     ASSERT_EQ(completed->status, 200) << completed->body;
 
@@ -609,17 +606,18 @@ TEST_F(SyncFeedTest, TheConflictCopyIsAnnouncedOnTheFeed) {
                                 {"base_version_id", base->version_id},
                                 {"on_conflict", "create_copy"}};
 
-    auto opened = client_->post_json("/api/v1/uploads", create, generate_uuid(),
-                                     bearer(second_token));
+    auto opened =
+        client_->post_json("/api/v1/uploads", create, generate_uuid(), bearer(second_token));
     ASSERT_TRUE(opened.has_value());
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
-    ASSERT_EQ(client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0", content,
-                                 bearer(second_token))
-                  ->status,
-              200);
-    auto completed = client_->post_json("/api/v1/uploads/" + session + "/complete",
-                                        nlohmann::json::object(), generate_uuid(),
-                                        bearer(second_token));
+    ASSERT_EQ(
+        client_
+            ->put_bytes("/api/v1/uploads/" + session + "/chunks/0", content, bearer(second_token))
+            ->status,
+        200);
+    auto completed =
+        client_->post_json("/api/v1/uploads/" + session + "/complete", nlohmann::json::object(),
+                           generate_uuid(), bearer(second_token));
     ASSERT_TRUE(completed.has_value());
     ASSERT_EQ(completed->status, 200) << completed->body;
 

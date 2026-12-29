@@ -24,7 +24,8 @@ DbResult<std::pair<std::string, std::string>> both_path_forms(std::string_view r
     if (!path) {
         return Unexpected<DbError>{
             DbError{DbErrorKind::Integrity,
-                    "invalid relative path: " + std::string{models::describe(path.error())}, {}}};
+                    "invalid relative path: " + std::string{models::describe(path.error())},
+                    {}}};
     }
     return std::pair{path->display(), path->normalized()};
 }
@@ -37,8 +38,8 @@ models::FileRecord read_file(const Row& row) {
     if (!row[2].is_null()) file.parent_id = row[2].template as<std::string>();
     file.relative_path = row[3].template as<std::string>();
     file.relative_path_normalized = row[4].template as<std::string>();
-    file.entry_type =
-        models::entry_type_from_string(row[5].template as<std::string>()).value_or(models::EntryType::File);
+    file.entry_type = models::entry_type_from_string(row[5].template as<std::string>())
+                          .value_or(models::EntryType::File);
     if (!row[6].is_null()) file.current_version_id = row[6].template as<std::string>();
     file.path_generation = row[7].template as<std::int64_t>();
     file.is_deleted = row[8].template as<bool>();
@@ -199,11 +200,11 @@ DbResult<std::optional<models::FileRecord>> find_active_by_path(pqxx::work& tx,
     if (!forms) return Unexpected<DbError>{forms.error()};
 
     try {
-        const auto result = tx.exec(
-            "SELECT " + std::string{kFileColumns} +
-                " FROM files WHERE sync_root_id = $1 AND relative_path_normalized = $2 "
-                "AND is_deleted = false",
-            pqxx::params{std::string{sync_root_id}, forms->second});
+        const auto result =
+            tx.exec("SELECT " + std::string{kFileColumns} +
+                        " FROM files WHERE sync_root_id = $1 AND relative_path_normalized = $2 "
+                        "AND is_deleted = false",
+                    pqxx::params{std::string{sync_root_id}, forms->second});
         if (result.empty()) return std::optional<models::FileRecord>{};
         return std::optional<models::FileRecord>{read_file(result[0])};
     } catch (const pqxx::sql_error& e) {
@@ -228,8 +229,8 @@ DbResult<std::vector<models::FileRecord>> list_active(pqxx::work& tx,
     }
 }
 
-DbResult<void> rename(pqxx::work& tx, std::string_view file_id,
-                      std::string_view new_relative_path, std::int64_t expected_generation) {
+DbResult<void> rename(pqxx::work& tx, std::string_view file_id, std::string_view new_relative_path,
+                      std::int64_t expected_generation) {
     auto forms = both_path_forms(new_relative_path);
     if (!forms) return Unexpected<DbError>{forms.error()};
 
@@ -241,13 +242,13 @@ DbResult<void> rename(pqxx::work& tx, std::string_view file_id,
             "UPDATE files SET relative_path = $2, relative_path_normalized = $3, "
             "  path_generation = path_generation + 1, updated_at = now() "
             "WHERE id = $1 AND path_generation = $4 AND is_deleted = false",
-            pqxx::params{std::string{file_id}, forms->first, forms->second,
-                         expected_generation});
+            pqxx::params{std::string{file_id}, forms->first, forms->second, expected_generation});
 
         if (result.affected_rows() == 0) {
-            return Unexpected<DbError>{DbError{
-                DbErrorKind::Conflict,
-                "the file was moved or deleted by another device since it was read", {}}};
+            return Unexpected<DbError>{
+                DbError{DbErrorKind::Conflict,
+                        "the file was moved or deleted by another device since it was read",
+                        {}}};
         }
         return {};
     } catch (const pqxx::sql_error& e) {
@@ -271,8 +272,7 @@ DbResult<void> soft_delete(pqxx::work& tx, std::string_view file_id) {
             pqxx::params{std::string{file_id}});
 
         if (result.affected_rows() == 0) {
-            return Unexpected<DbError>{
-                DbError{DbErrorKind::NotFound, "no such active file", {}}};
+            return Unexpected<DbError>{DbError{DbErrorKind::NotFound, "no such active file", {}}};
         }
         return {};
     } catch (const pqxx::sql_error& e) {
@@ -288,8 +288,7 @@ namespace file_versions {
 
 DbResult<models::FileVersion> create(pqxx::work& tx, std::string_view file_id,
                                      std::string_view user_id, std::string_view content_hash,
-                                     std::int64_t size_bytes,
-                                     std::optional<std::string> device_id,
+                                     std::int64_t size_bytes, std::optional<std::string> device_id,
                                      std::optional<std::string> expected_base) {
     try {
         // Lock the file row first, so two concurrent commits cannot both read
@@ -300,8 +299,7 @@ DbResult<models::FileVersion> create(pqxx::work& tx, std::string_view file_id,
             pqxx::params{std::string{file_id}});
 
         if (current.empty()) {
-            return Unexpected<DbError>{
-                DbError{DbErrorKind::NotFound, "no such active file", {}}};
+            return Unexpected<DbError>{DbError{DbErrorKind::NotFound, "no such active file", {}}};
         }
         if (current[0][1].as<std::string>() == "directory") {
             return Unexpected<DbError>{
@@ -314,8 +312,7 @@ DbResult<models::FileVersion> create(pqxx::work& tx, std::string_view file_id,
 
         if (actual_base != expected_base) {
             return Unexpected<DbError>{DbError{
-                DbErrorKind::Conflict,
-                "the file changed since the base version was read", {}}};
+                DbErrorKind::Conflict, "the file changed since the base version was read", {}}};
         }
 
         const auto next = tx.exec(
@@ -354,8 +351,7 @@ DbResult<std::optional<models::FileVersion>> find_by_id(pqxx::work& tx, std::str
     }
 }
 
-DbResult<std::vector<models::FileVersion>> list_for_file(pqxx::work& tx,
-                                                         std::string_view file_id) {
+DbResult<std::vector<models::FileVersion>> list_for_file(pqxx::work& tx, std::string_view file_id) {
     if (!is_uuid(file_id)) return std::vector<models::FileVersion>{};
     try {
         std::vector<models::FileVersion> versions;

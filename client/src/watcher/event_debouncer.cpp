@@ -15,8 +15,7 @@ namespace {
 
 EventDebouncer::EventDebouncer(DebounceOptions options) : options_(options) {}
 
-bool EventDebouncer::merge(Pending& slot, const FileEvent& incoming,
-                           Clock::time_point now) {
+bool EventDebouncer::merge(Pending& slot, const FileEvent& incoming, Clock::time_point now) {
     slot.last_seen = now;
 
     const EventKind was = slot.event.kind;
@@ -70,15 +69,13 @@ bool EventDebouncer::merge(Pending& slot, const FileEvent& incoming,
     return true;
 }
 
-EventDebouncer::Clock::time_point EventDebouncer::deadline_of(
-    const Pending& pending) const {
+EventDebouncer::Clock::time_point EventDebouncer::deadline_of(const Pending& pending) const {
     const auto quiet_deadline = pending.last_seen + options_.quiet_period;
     const auto hard_deadline = pending.first_seen + options_.max_delay;
     return std::min(quiet_deadline, hard_deadline);
 }
 
-std::vector<FileEvent> EventDebouncer::offer(const FileEvent& event,
-                                             Clock::time_point now) {
+std::vector<FileEvent> EventDebouncer::offer(const FileEvent& event, Clock::time_point now) {
     const std::lock_guard lock{mutex_};
 
     if (event.kind == EventKind::Overflow) {

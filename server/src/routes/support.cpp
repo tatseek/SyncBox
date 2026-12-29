@@ -22,18 +22,18 @@ std::string require_string(const nlohmann::json& body, std::string_view field,
     const std::string key{field};
 
     if (!body.contains(key)) {
-        throw http::HttpError{http::unprocessable(
-            "missing required field", nlohmann::json{{"field", key}})};
+        throw http::HttpError{
+            http::unprocessable("missing required field", nlohmann::json{{"field", key}})};
     }
     if (!body[key].is_string()) {
-        throw http::HttpError{http::unprocessable(
-            "field must be a string", nlohmann::json{{"field", key}})};
+        throw http::HttpError{
+            http::unprocessable("field must be a string", nlohmann::json{{"field", key}})};
     }
 
     std::string value = body[key].get<std::string>();
     if (value.empty()) {
-        throw http::HttpError{http::unprocessable(
-            "field must not be empty", nlohmann::json{{"field", key}})};
+        throw http::HttpError{
+            http::unprocessable("field must not be empty", nlohmann::json{{"field", key}})};
     }
     if (value.size() > max_length) {
         throw http::HttpError{http::unprocessable(
@@ -60,10 +60,8 @@ http::Problem to_problem(auth::AuthFailure failure) {
             return http::unprocessable("password does not meet the minimum length");
         case auth::AuthFailure::InvalidEmail:
             return http::unprocessable("that does not look like an email address");
-        case auth::AuthFailure::TokenInvalid:
-            return http::unauthorized("the token is not valid");
-        case auth::AuthFailure::TokenExpired:
-            return http::unauthorized("the token has expired");
+        case auth::AuthFailure::TokenInvalid: return http::unauthorized("the token is not valid");
+        case auth::AuthFailure::TokenExpired: return http::unauthorized("the token has expired");
         case auth::AuthFailure::TokenReused:
             // Said plainly: the user needs to know a credential leaked, and
             // that their device was signed out as a result.
@@ -73,8 +71,7 @@ http::Problem to_problem(auth::AuthFailure failure) {
             return http::unauthorized("this device has been revoked");
         case auth::AuthFailure::NotAuthenticated:
             return http::unauthorized("authentication is required");
-        case auth::AuthFailure::Internal:
-            return http::internal_error();
+        case auth::AuthFailure::Internal: return http::internal_error();
     }
     return http::internal_error();
 }

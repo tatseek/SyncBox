@@ -74,8 +74,7 @@ ConnectionPool::~ConnectionPool() { close(); }
 
 DbResult<std::shared_ptr<ConnectionPool>> ConnectionPool::create(PoolConfig config) {
     if (config.connection_string.empty()) {
-        return Unexpected<DbError>{
-            DbError{DbErrorKind::Config, "connection string is empty", {}}};
+        return Unexpected<DbError>{DbError{DbErrorKind::Config, "connection string is empty", {}}};
     }
     if (config.size == 0) {
         return Unexpected<DbError>{
@@ -118,9 +117,9 @@ DbResult<Lease> ConnectionPool::acquire() {
         return Unexpected<DbError>{DbError{DbErrorKind::Config, "pool is closed", {}}};
     }
 
-    const bool got = impl_->available_cv.wait_for(
-        lock, impl_->config.acquire_timeout,
-        [this] { return impl_->closed || !impl_->idle.empty(); });
+    const bool got = impl_->available_cv.wait_for(lock, impl_->config.acquire_timeout, [this] {
+        return impl_->closed || !impl_->idle.empty();
+    });
 
     if (impl_->closed) {
         return Unexpected<DbError>{DbError{DbErrorKind::Config, "pool is closed", {}}};
@@ -151,9 +150,9 @@ void ConnectionPool::release(pqxx::connection* connection, bool discard) noexcep
             auto replacement = std::make_unique<pqxx::connection>(impl_->config.connection_string);
             pqxx::connection* raw = replacement.get();
 
-            const auto it = std::find_if(
-                impl_->owned.begin(), impl_->owned.end(),
-                [connection](const auto& held) { return held.get() == connection; });
+            const auto it =
+                std::find_if(impl_->owned.begin(), impl_->owned.end(),
+                             [connection](const auto& held) { return held.get() == connection; });
             if (it != impl_->owned.end()) *it = std::move(replacement);
 
             impl_->idle.push_back(raw);
@@ -227,8 +226,7 @@ DbResult<void> with_transaction(ConnectionPool& pool,
             last = from_exception(e);
             if (last.kind == DbErrorKind::Connect) lease->discard();
             if (!is_retryable(last.kind)) return Unexpected<DbError>{last};
-            spdlog::debug("retrying transaction after {}: {}", to_string(last.kind),
-                          last.message);
+            spdlog::debug("retrying transaction after {}: {}", to_string(last.kind), last.message);
         }
     }
 

@@ -80,8 +80,7 @@ Expected<ScanResult, std::string> from_json(const nlohmann::json& document) {
     if (version > kScanSchemaVersion) {
         return Unexpected<std::string>{
             "scan document uses schema version " + std::to_string(version) +
-            ", but this build understands at most " +
-            std::to_string(kScanSchemaVersion)};
+            ", but this build understands at most " + std::to_string(kScanSchemaVersion)};
     }
 
     ScanResult result;
@@ -111,13 +110,12 @@ Expected<ScanResult, std::string> from_json(const nlohmann::json& document) {
             return Unexpected<std::string>{"entry '" + path_text + "' has no type"};
         }
         if (type_text != "file" && type_text != "directory") {
-            return Unexpected<std::string>{"entry '" + path_text +
-                                           "' has unknown type '" + type_text + "'"};
+            return Unexpected<std::string>{"entry '" + path_text + "' has unknown type '" +
+                                           type_text + "'"};
         }
 
         ScanEntry entry{.path = std::move(*path),
-                        .type = type_text == "directory" ? EntryType::Directory
-                                                         : EntryType::File};
+                        .type = type_text == "directory" ? EntryType::Directory : EntryType::File};
         (void)read_field(item, "modified_unix_ns", entry.modified_unix_ns);
         (void)read_field(item, "size_bytes", entry.size_bytes);
 

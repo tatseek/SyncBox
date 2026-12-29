@@ -1,5 +1,4 @@
 #include <gtest/gtest.h>
-
 #include <nlohmann/json.hpp>
 
 #include "syncbox/auth/jwt.hpp"
@@ -119,12 +118,14 @@ TEST(Jwt, RejectsATamperedPayload) {
 
     AccessClaims forged = sample_claims();
     forged.subject = "99999999-9999-4999-8999-999999999999";
-    const nlohmann::json payload{{"sub", forged.subject}, {"did", forged.device_id},
-                                 {"jti", forged.token_id}, {"iat", forged.issued_at},
+    const nlohmann::json payload{{"sub", forged.subject},
+                                 {"did", forged.device_id},
+                                 {"jti", forged.token_id},
+                                 {"iat", forged.issued_at},
                                  {"exp", forged.expires_at}};
 
-    const std::string tampered = token->substr(0, first + 1) +
-                                 base64url_encode(payload.dump()) + token->substr(second);
+    const std::string tampered =
+        token->substr(0, first + 1) + base64url_encode(payload.dump()) + token->substr(second);
 
     const auto verified = verify_access_token(tampered, kSecret, kNow);
     ASSERT_FALSE(verified.has_value());
@@ -135,8 +136,8 @@ TEST(Jwt, RejectsTheAlgNoneAttack) {
     // The classic JWT forgery: swap the header to {"alg":"none"} and drop the
     // signature. The verifier must not consult `alg` at all.
     const nlohmann::json header{{"alg", "none"}, {"typ", "JWT"}};
-    const nlohmann::json payload{{"sub", "attacker"}, {"did", "d"}, {"jti", "j"},
-                                 {"iat", kNow},       {"exp", kNow + 900}};
+    const nlohmann::json payload{
+        {"sub", "attacker"}, {"did", "d"}, {"jti", "j"}, {"iat", kNow}, {"exp", kNow + 900}};
 
     const std::string forged =
         base64url_encode(header.dump()) + "." + base64url_encode(payload.dump()) + ".";
@@ -148,8 +149,8 @@ TEST(Jwt, RejectsTheAlgNoneAttack) {
 
 TEST(Jwt, RejectsAnUnexpectedAlgorithm) {
     const nlohmann::json header{{"alg", "HS512"}, {"typ", "JWT"}};
-    const nlohmann::json payload{{"sub", "x"}, {"did", "d"}, {"jti", "j"},
-                                 {"iat", kNow}, {"exp", kNow + 900}};
+    const nlohmann::json payload{
+        {"sub", "x"}, {"did", "d"}, {"jti", "j"}, {"iat", kNow}, {"exp", kNow + 900}};
     const std::string forged =
         base64url_encode(header.dump()) + "." + base64url_encode(payload.dump()) + ".sig";
 
@@ -225,8 +226,8 @@ TEST(Jwt, RejectsAPayloadSwappedForOneMissingClaims) {
     const std::size_t second = token->find('.', first + 1);
 
     const nlohmann::json incomplete{{"sub", "x"}};  // No did/jti/iat/exp.
-    const std::string swapped = token->substr(0, first + 1) +
-                                base64url_encode(incomplete.dump()) + token->substr(second);
+    const std::string swapped =
+        token->substr(0, first + 1) + base64url_encode(incomplete.dump()) + token->substr(second);
 
     const auto verified = verify_access_token(swapped, kSecret, kNow);
     ASSERT_FALSE(verified.has_value());

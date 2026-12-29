@@ -116,8 +116,7 @@ int main(int argc, char** argv) {
     spdlog::set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v");
 
     if (database_url.empty()) {
-        spdlog::critical(
-            "no database configured: set DATABASE_URL or pass --database-url");
+        spdlog::critical("no database configured: set DATABASE_URL or pass --database-url");
         return 2;
     }
 

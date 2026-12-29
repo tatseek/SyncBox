@@ -36,8 +36,7 @@ std::optional<std::pair<int, std::string>> Migrator::parse_filename(std::string_
     if (underscore == std::string_view::npos || underscore == 0) return std::nullopt;
 
     const std::string_view digits = filename.substr(0, underscore);
-    if (!std::all_of(digits.begin(), digits.end(),
-                     [](char c) { return c >= '0' && c <= '9'; })) {
+    if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) {
         return std::nullopt;
     }
 
@@ -56,9 +55,8 @@ DbResult<std::vector<Migration>> Migrator::load_from_directory(
     const std::filesystem::path& directory) {
     std::error_code ec;
     if (!std::filesystem::is_directory(directory, ec)) {
-        return Unexpected<DbError>{
-            DbError{DbErrorKind::Config,
-                    "migration directory not found: " + directory.string(), {}}};
+        return Unexpected<DbError>{DbError{
+            DbErrorKind::Config, "migration directory not found: " + directory.string(), {}}};
     }
 
     std::map<int, Migration> by_version;
@@ -75,7 +73,8 @@ DbResult<std::vector<Migration>> Migrator::load_from_directory(
             if (filename.ends_with(".sql")) {
                 return Unexpected<DbError>{
                     DbError{DbErrorKind::Config,
-                            "migration file does not match NNNN_name.sql: " + filename, {}}};
+                            "migration file does not match NNNN_name.sql: " + filename,
+                            {}}};
             }
             continue;
         }
@@ -101,11 +100,11 @@ DbResult<std::vector<Migration>> Migrator::load_from_directory(
 
         if (const auto [it, inserted] = by_version.emplace(migration.version, migration);
             !inserted) {
-            return Unexpected<DbError>{
-                DbError{DbErrorKind::Config,
-                        "two migrations share version " + std::to_string(migration.version) +
-                            ": " + it->second.name + " and " + migration.name,
-                        {}}};
+            return Unexpected<DbError>{DbError{DbErrorKind::Config,
+                                               "two migrations share version " +
+                                                   std::to_string(migration.version) + ": " +
+                                                   it->second.name + " and " + migration.name,
+                                               {}}};
         }
     }
 
@@ -150,8 +149,8 @@ DbResult<int> Migrator::apply(ConnectionPool& pool, const std::vector<Migration>
         // and is released when this connection goes back to the pool.
         {
             pqxx::nontransaction lock_transaction{**lease};
-            lock_transaction.exec("SELECT pg_advisory_lock(" +
-                                  std::to_string(kAdvisoryLockKey) + ")");
+            lock_transaction.exec("SELECT pg_advisory_lock(" + std::to_string(kAdvisoryLockKey) +
+                                  ")");
         }
 
         std::map<int, std::pair<std::string, std::string>> already;  // version -> {name, checksum}

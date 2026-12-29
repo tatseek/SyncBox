@@ -6,16 +6,15 @@
 /// claim "the two directories agree" can actually be checked: every layer
 /// below can be correct while the composition still loses a file.
 
-#include <gtest/gtest.h>
-
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
 
-#include "db_fixture.hpp"
+#include <gtest/gtest.h>
 
+#include "db_fixture.hpp"
 #include "syncbox/auth/auth_service.hpp"
 #include "syncbox/http/router.hpp"
 #include "syncbox/http/server.hpp"
@@ -55,8 +54,7 @@ struct Device {
 
     [[nodiscard]] std::string read(const std::string& relative) const {
         std::ifstream in{at(relative), std::ios::binary};
-        return std::string{std::istreambuf_iterator<char>{in},
-                           std::istreambuf_iterator<char>{}};
+        return std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
     }
 
     [[nodiscard]] bool has(const std::string& relative) const {
@@ -69,8 +67,7 @@ struct Device {
         auto pass = engine->run_once();
         EXPECT_TRUE(pass.has_value())
             << (pass ? std::string{}
-                     : std::string{to_string(pass.error().kind)} + ": " +
-                           pass.error().message);
+                     : std::string{to_string(pass.error().kind)} + ": " + pass.error().message);
         return pass ? *pass : sync::PassStats{};
     }
 };
@@ -171,7 +168,7 @@ protected:
         syncbox::HeaderMap headers;
         headers["Authorization"] = "Bearer " + token_a_;
         auto response = admin_->post_json("/api/v1/sync-roots", nlohmann::json{{"name", "docs"}},
-                                           generate_uuid(), headers);
+                                          generate_uuid(), headers);
         EXPECT_TRUE(response.has_value());
         EXPECT_EQ(response->status, 201) << response->body;
         return (*response->json())["id"].get<std::string>();
@@ -197,8 +194,8 @@ protected:
         engine_config.sync_root_id = root_id_;
         engine_config.access_token = token;
         engine_config.device_label = label;
-        device.engine = std::make_unique<sync::Engine>(engine_config, *device.store,
-                                                        *device.client);
+        device.engine =
+            std::make_unique<sync::Engine>(engine_config, *device.store, *device.client);
         EXPECT_TRUE(device.engine->prepare().has_value());
         return device;
     }
@@ -255,8 +252,8 @@ TEST_F(SyncEngineTest, APassWithNothingToDoDoesNothing) {
     EXPECT_EQ(settling.downloaded, 0u) << "a device re-downloaded its own upload";
 
     const auto quiet = alice_.sync();
-    EXPECT_TRUE(quiet.idle()) << "an idle pass still found work: " << quiet.queued
-                              << " queued, " << quiet.events_received << " events";
+    EXPECT_TRUE(quiet.idle()) << "an idle pass still found work: " << quiet.queued << " queued, "
+                              << quiet.events_received << " events";
 }
 
 TEST_F(SyncEngineTest, ADeviceDoesNotDownloadItsOwnUpload) {
@@ -498,8 +495,8 @@ TEST_F(SyncEngineTest, StateSurvivesRestartingTheEngine) {
     auto reopened = make_device("bob", token_b_, "desktop");
 
     const auto pass = reopened.sync();
-    EXPECT_TRUE(pass.idle()) << "a restart re-did work that was already done: "
-                             << pass.queued << " queued, " << pass.uploaded << " uploaded";
+    EXPECT_TRUE(pass.idle()) << "a restart re-did work that was already done: " << pass.queued
+                             << " queued, " << pass.uploaded << " uploaded";
     EXPECT_EQ(reopened.read("notes.txt"), "content");
 }
 
@@ -522,18 +519,17 @@ TEST_F(SyncEngineTest, WorkInterruptedByAShutdownIsRetriedOnStartup) {
     alice_.write("notes.txt", "content");
 
     // Queue the work, then simulate a crash by leaving it in_progress.
-    auto queued = alice_.store->enqueue(state::NewOperation{
-        .operation_id = "stuck",
-        .type = state::OperationType::Upload,
-        .sync_root_id = root_id_,
-        .relative_path = "notes.txt",
-        .target_path = std::nullopt,
-        .remote_file_id = std::nullopt,
-        .base_version_id = std::nullopt,
-        .content_hash = std::nullopt});
+    auto queued = alice_.store->enqueue(state::NewOperation{.operation_id = "stuck",
+                                                            .type = state::OperationType::Upload,
+                                                            .sync_root_id = root_id_,
+                                                            .relative_path = "notes.txt",
+                                                            .target_path = std::nullopt,
+                                                            .remote_file_id = std::nullopt,
+                                                            .base_version_id = std::nullopt,
+                                                            .content_hash = std::nullopt});
     ASSERT_TRUE(queued.has_value());
-    ASSERT_TRUE(alice_.store->set_operation_state(*queued, state::OperationState::InProgress)
-                    .has_value());
+    ASSERT_TRUE(
+        alice_.store->set_operation_state(*queued, state::OperationState::InProgress).has_value());
 
     auto restarted = make_device("alice", token_a_, "laptop");  // prepare() recovers it
 

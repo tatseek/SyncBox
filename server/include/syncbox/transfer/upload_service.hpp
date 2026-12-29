@@ -28,12 +28,12 @@
 namespace syncbox::transfer {
 
 enum class TransferFailure : std::uint8_t {
-    InvalidPath,        ///< The relative path failed validation (spec 16.2).
-    InvalidHash,        ///< Not a 64-character lowercase SHA-256.
-    TooLarge,           ///< Beyond the configured maximum file size.
-    NoSuchSyncRoot,     ///< Unknown, or owned by someone else.
-    NoSuchSession,      ///< Unknown, or owned by someone else -- deliberately one case.
-    SessionNotOpen,     ///< Already committed, cancelled or expired.
+    InvalidPath,     ///< The relative path failed validation (spec 16.2).
+    InvalidHash,     ///< Not a 64-character lowercase SHA-256.
+    TooLarge,        ///< Beyond the configured maximum file size.
+    NoSuchSyncRoot,  ///< Unknown, or owned by someone else.
+    NoSuchSession,   ///< Unknown, or owned by someone else -- deliberately one case.
+    SessionNotOpen,  ///< Already committed, cancelled or expired.
     SessionExpired,
     BadChunkIndex,      ///< Outside 0..chunk_count-1.
     BadChunkSize,       ///< Not the length the plan says that index must hold.
@@ -120,8 +120,9 @@ struct UploadProgress {
 /// Orchestrates uploads. One instance, shared by every request.
 class UploadService {
 public:
-    UploadService(std::shared_ptr<db::ConnectionPool> pool, std::shared_ptr<storage::BlobStore> store,
-                  TransferConfig config, std::function<std::int64_t()> clock = {});
+    UploadService(std::shared_ptr<db::ConnectionPool> pool,
+                  std::shared_ptr<storage::BlobStore> store, TransferConfig config,
+                  std::function<std::int64_t()> clock = {});
     ~UploadService();
 
     UploadService(const UploadService&) = delete;
@@ -153,8 +154,8 @@ public:
     /// Assembles, verifies and commits. Idempotent: calling it again on a
     /// committed session returns that session's version rather than
     /// assembling a second time (spec 16.3).
-    [[nodiscard]] Expected<UploadProgress, TransferFailure> complete(
-        std::string_view user_id, std::string_view session_id);
+    [[nodiscard]] Expected<UploadProgress, TransferFailure> complete(std::string_view user_id,
+                                                                     std::string_view session_id);
 
     /// Abandons the session and deletes its chunks.
     [[nodiscard]] Expected<void, TransferFailure> cancel(std::string_view user_id,
@@ -169,8 +170,8 @@ public:
         std::uint64_t size_bytes{0};
     };
 
-    [[nodiscard]] Expected<Download, TransferFailure> locate_download(
-        std::string_view user_id, std::string_view version_id);
+    [[nodiscard]] Expected<Download, TransferFailure> locate_download(std::string_view user_id,
+                                                                      std::string_view version_id);
 
     /// Marks timed-out sessions expired and deletes their scratch space
     /// (spec 16.3). Returns how many sessions were reaped.

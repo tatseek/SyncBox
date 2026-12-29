@@ -1,8 +1,53 @@
+# Formatting is enforced in CI, so this file -- not anyone's editor -- is the
+# authority on how SyncBox source looks. Everything below either matches the
+# style the code was already written in, or is a deliberate choice to let the
+# formatter win.
+#
+# Run it over everything with:
+#   clang-format -i $(git ls-files '*.cpp' '*.hpp')
+#
+# CI pins the version, because clang-format's output changes between releases
+# and an unpinned check fails on a file nobody touched.
+
 BasedOnStyle: Google
 Standard: c++20
 ColumnLimit: 100
 IndentWidth: 4
-AccessModifierOffset: -2
+# Access specifiers sit flush with the class keyword, which is how every
+# header in this project was written. Google's -1 (against its 2-space
+# indent) would move 60 headers to column 2 for no reason.
+AccessModifierOffset: -4
 PointerAlignment: Left
 DerivePointerAlignment: false
+
+# A switch that maps one enum to another reads as a table, and a table reads
+# better on one line per row. Google style breaks every one of these across
+# two lines, which triples the height of a function whose whole point is to
+# be scanned at a glance.
+AllowShortCaseLabelsOnASingleLine: true
+
+# The grouping the code already uses, in this order:
+#
+#   "the matching header"      -- priority 0, via IncludeIsMainRegex
+#   <algorithm>, <string>      -- the standard library
+#   <pqxx/pqxx>, <spdlog/...>  -- third-party
+#   "syncbox/..."              -- this project
+#
+# Without these categories, Regroup sorts every angled include into one block
+# and interleaves spdlog with <algorithm>, which loses the distinction
+# between "the language" and "a dependency we chose".
 IncludeBlocks: Regroup
+SortIncludes: CaseSensitive
+IncludeCategories:
+  # Standard library: no slash, no extension.
+  - Regex: '^<[^/.]+>$'
+    Priority: 1
+  # C compatibility headers, kept with the standard library.
+  - Regex: '^<[^/]+\.h>$'
+    Priority: 1
+  # Anything else in angle brackets is a dependency.
+  - Regex: '^<.*>$'
+    Priority: 2
+  # Quoted includes are ours.
+  - Regex: '^".*"$'
+    Priority: 3

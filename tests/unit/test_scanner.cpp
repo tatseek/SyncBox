@@ -1,10 +1,10 @@
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/filesystem/scan_json.hpp"
 #include "syncbox/filesystem/scanner.hpp"
@@ -14,13 +14,13 @@ namespace {
 
 namespace fs = std::filesystem;
 using syncbox::filesystem::EntryType;
+using syncbox::filesystem::scan_directory;
 using syncbox::filesystem::ScanOptions;
 using syncbox::filesystem::ScanResult;
-using syncbox::filesystem::scan_directory;
 
 /// A throwaway directory tree, removed when the test ends.
 class TempTree {
-  public:
+public:
     TempTree() {
         static std::atomic<int> counter{0};
         root_ = fs::temp_directory_path() /
@@ -46,16 +46,14 @@ class TempTree {
 
     void dir(std::string_view relative) { fs::create_directories(root_ / relative); }
 
-  private:
+private:
     fs::path root_;
 };
 
 /// Finds an entry by its display path, or nullptr.
 const syncbox::filesystem::ScanEntry* find(const ScanResult& r, std::string_view display) {
     const auto it = std::find_if(r.entries.begin(), r.entries.end(),
-                                 [display](const auto& e) {
-                                     return e.path.display() == display;
-                                 });
+                                 [display](const auto& e) { return e.path.display() == display; });
     return it == r.entries.end() ? nullptr : &*it;
 }
 
@@ -315,8 +313,7 @@ TEST(Scanner, ReportsPathsCollidingOnlyByCase) {
     // creating a second one -- which is exactly why ADR-005 exists.
     tree.file("readme.md", "two");
     const auto second = scan_directory(tree.root());
-    EXPECT_EQ(second.stats.files, 1u)
-        << "NTFS should have treated these as one file";
+    EXPECT_EQ(second.stats.files, 1u) << "NTFS should have treated these as one file";
 }
 
 // --- JSON output (spec 28) -------------------------------------------------
@@ -361,8 +358,8 @@ TEST(ScanJson, FileCarriesHashAndDirectoryDoesNot) {
 }
 
 TEST(ScanJson, IssuesAreSerialized) {
-    const auto json = syncbox::filesystem::to_json(
-        scan_directory("D:/definitely/not/a/real/path/xyzzy"));
+    const auto json =
+        syncbox::filesystem::to_json(scan_directory("D:/definitely/not/a/real/path/xyzzy"));
     ASSERT_TRUE(json["issues"].is_array());
     ASSERT_EQ(json["issues"].size(), 1u);
     EXPECT_TRUE(json["issues"][0].contains("path"));

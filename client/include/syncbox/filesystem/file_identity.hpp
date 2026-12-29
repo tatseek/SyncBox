@@ -33,8 +33,7 @@ struct FileIdentity {
 /// @returns the identity, or nullopt when the platform cannot supply one or
 ///          the file could not be opened. A missing identity is not an error;
 ///          the caller falls back to delete-plus-create.
-[[nodiscard]] std::optional<FileIdentity> read_file_identity(
-    const std::filesystem::path& path);
+[[nodiscard]] std::optional<FileIdentity> read_file_identity(const std::filesystem::path& path);
 
 /// True when this platform can supply file identities at all. Lets callers
 /// log the degraded mode once rather than per file.

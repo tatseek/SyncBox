@@ -22,8 +22,8 @@ namespace syncbox::auth {
 /// invalidate existing passwords: an old hash still verifies with its own
 /// parameters, and can be re-hashed on the next successful login.
 struct PasswordPolicy {
-    std::uint32_t time_cost{2};          ///< Iterations.
-    std::uint32_t memory_cost_kib{19456};///< 19 MiB.
+    std::uint32_t time_cost{2};            ///< Iterations.
+    std::uint32_t memory_cost_kib{19456};  ///< 19 MiB.
     std::uint32_t parallelism{1};
     std::uint32_t salt_length{16};
     std::uint32_t hash_length{32};
@@ -49,8 +49,8 @@ std::string_view to_string(PasswordError error);
 
 /// Hashes @p password, returning the PHC-format encoded string that goes in
 /// `users.password_hash`. The salt is drawn fresh from the system CSPRNG.
-[[nodiscard]] Expected<std::string, PasswordError> hash_password(
-    std::string_view password, const PasswordPolicy& policy = {});
+[[nodiscard]] Expected<std::string, PasswordError> hash_password(std::string_view password,
+                                                                 const PasswordPolicy& policy = {});
 
 /// Verifies @p password against @p encoded_hash.
 ///

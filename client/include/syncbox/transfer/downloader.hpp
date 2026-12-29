@@ -31,10 +31,10 @@ enum class DownloadFailure : std::uint8_t {
     Unauthorized,
     NotFound,
     Transport,
-    HashMismatch,     ///< What arrived is not what was asked for; nothing was replaced.
+    HashMismatch,  ///< What arrived is not what was asked for; nothing was replaced.
     SizeMismatch,
-    CannotWrite,      ///< The temporary file could not be created or written.
-    CannotReplace,    ///< Verified content, but the rename into place failed.
+    CannotWrite,    ///< The temporary file could not be created or written.
+    CannotReplace,  ///< Verified content, but the rename into place failed.
 };
 
 std::string_view to_string(DownloadFailure failure);
@@ -72,8 +72,7 @@ class Downloader {
 public:
     Downloader(net::HttpClient& client, std::string access_token);
 
-    [[nodiscard]] Expected<DownloadOutcome, DownloadError> download(
-        const DownloadRequest& request);
+    [[nodiscard]] Expected<DownloadOutcome, DownloadError> download(const DownloadRequest& request);
 
 private:
     net::HttpClient& client_;

@@ -1,8 +1,8 @@
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/sync/reconciler.hpp"
 
@@ -14,15 +14,13 @@ using syncbox::filesystem::ScanEntry;
 using syncbox::sync::Change;
 using syncbox::sync::ChangeSet;
 using syncbox::sync::ChangeType;
-using syncbox::sync::ReconcileOptions;
 using syncbox::sync::reconcile;
+using syncbox::sync::ReconcileOptions;
 
-[[nodiscard]] ScanEntry file(std::string_view path, std::string_view hash,
-                             std::uint64_t size = 10,
+[[nodiscard]] ScanEntry file(std::string_view path, std::string_view hash, std::uint64_t size = 10,
                              std::int64_t mtime = 1000,
                              std::optional<FileIdentity> identity = std::nullopt) {
-    ScanEntry entry{.path = *syncbox::models::RelativePath::make(path),
-                    .type = EntryType::File};
+    ScanEntry entry{.path = *syncbox::models::RelativePath::make(path), .type = EntryType::File};
     entry.size_bytes = size;
     entry.modified_unix_ns = mtime;
     if (!hash.empty()) {
@@ -42,18 +40,16 @@ using syncbox::sync::reconcile;
 }
 
 [[nodiscard]] const Change* find(const ChangeSet& set, std::string_view display) {
-    const auto it = std::find_if(set.changes.begin(), set.changes.end(),
-                                 [display](const Change& c) {
-                                     return c.entry.path.display() == display;
-                                 });
+    const auto it =
+        std::find_if(set.changes.begin(), set.changes.end(),
+                     [display](const Change& c) { return c.entry.path.display() == display; });
     return it == set.changes.end() ? nullptr : &*it;
 }
 
 // --- the simple cases ------------------------------------------------------
 
 TEST(Reconciler, IdenticalScansProduceNoChanges) {
-    const std::vector<ScanEntry> scan{file("a.txt", "aaa"), file("b.txt", "bbb"),
-                                      dir("sub")};
+    const std::vector<ScanEntry> scan{file("a.txt", "aaa"), file("b.txt", "bbb"), dir("sub")};
     const auto result = reconcile(scan, scan);
     EXPECT_TRUE(result.empty());
     EXPECT_EQ(result.stats.unchanged, 3u);
@@ -222,8 +218,7 @@ TEST(Reconciler, CaseOnlyRenameIsARenameNotADeleteAndCreate) {
     EXPECT_EQ(result.changes[0].type, ChangeType::Renamed);
     EXPECT_EQ(result.changes[0].old_path->display(), "readme.md");
     EXPECT_EQ(result.changes[0].entry.path.display(), "README.md");
-    EXPECT_EQ(result.changes[0].reason,
-              "letter case changed at the same logical path");
+    EXPECT_EQ(result.changes[0].reason, "letter case changed at the same logical path");
     EXPECT_EQ(result.stats.created, 0u);
     EXPECT_EQ(result.stats.deleted, 0u);
 }
@@ -260,8 +255,7 @@ TEST(Reconciler, DirectoriesCompareByExistenceOnly) {
 
 TEST(Reconciler, DeletionsComeFirstSoPathsAreFreedBeforeReuse) {
     const std::vector<ScanEntry> before{file("gone.txt", "aaa"), file("keep.txt", "k")};
-    const std::vector<ScanEntry> after{file("new.txt", "bbb"),
-                                       file("keep.txt", "changed")};
+    const std::vector<ScanEntry> after{file("new.txt", "bbb"), file("keep.txt", "changed")};
     const auto result = reconcile(before, after);
     ASSERT_GE(result.changes.size(), 3u);
     EXPECT_EQ(result.changes.front().type, ChangeType::Deleted);
@@ -269,15 +263,13 @@ TEST(Reconciler, DeletionsComeFirstSoPathsAreFreedBeforeReuse) {
 
 TEST(Reconciler, OutputIsDeterministic) {
     const std::vector<ScanEntry> before{file("z.txt", "1"), file("a.txt", "1")};
-    const std::vector<ScanEntry> after{file("z.txt", "2"), file("a.txt", "2"),
-                                       file("m.txt", "3")};
+    const std::vector<ScanEntry> after{file("z.txt", "2"), file("a.txt", "2"), file("m.txt", "3")};
     const auto first = reconcile(before, after);
     const auto second = reconcile(before, after);
     ASSERT_EQ(first.changes.size(), second.changes.size());
     for (std::size_t i = 0; i < first.changes.size(); ++i) {
         EXPECT_EQ(first.changes[i].type, second.changes[i].type);
-        EXPECT_EQ(first.changes[i].entry.path.display(),
-                  second.changes[i].entry.path.display());
+        EXPECT_EQ(first.changes[i].entry.path.display(), second.changes[i].entry.path.display());
     }
 }
 
@@ -285,14 +277,12 @@ TEST(Reconciler, OutputIsDeterministic) {
 
 TEST(Reconciler, HandlesAMixedChangeSet) {
     const FileIdentity moved{.volume_id = 1, .file_id = 99};
-    const std::vector<ScanEntry> before{
-        file("unchanged.txt", "same"), file("edited.txt", "old"),
-        file("removed.txt", "bye"),    file("src/old_name.txt", "m", 5, 1, moved),
-        dir("olddir")};
-    const std::vector<ScanEntry> after{
-        file("unchanged.txt", "same"), file("edited.txt", "new"),
-        file("added.txt", "hello"),    file("src/new_name.txt", "m", 5, 1, moved),
-        dir("olddir")};
+    const std::vector<ScanEntry> before{file("unchanged.txt", "same"), file("edited.txt", "old"),
+                                        file("removed.txt", "bye"),
+                                        file("src/old_name.txt", "m", 5, 1, moved), dir("olddir")};
+    const std::vector<ScanEntry> after{file("unchanged.txt", "same"), file("edited.txt", "new"),
+                                       file("added.txt", "hello"),
+                                       file("src/new_name.txt", "m", 5, 1, moved), dir("olddir")};
 
     const auto result = reconcile(before, after);
 
@@ -314,9 +304,8 @@ TEST(Reconciler, HandlesAMixedChangeSet) {
 }
 
 TEST(Reconciler, EveryChangeTypeHasAName) {
-    for (const auto t : {ChangeType::Created, ChangeType::Modified,
-                         ChangeType::Deleted, ChangeType::Renamed,
-                         ChangeType::TypeChanged}) {
+    for (const auto t : {ChangeType::Created, ChangeType::Modified, ChangeType::Deleted,
+                         ChangeType::Renamed, ChangeType::TypeChanged}) {
         EXPECT_FALSE(syncbox::sync::to_string(t).empty());
         EXPECT_NE(syncbox::sync::to_string(t), "unknown");
     }
@@ -326,8 +315,7 @@ TEST(Reconciler, EveryChangeCarriesAReason) {
     const std::vector<ScanEntry> before{file("a.txt", "1"), file("gone.txt", "x")};
     const std::vector<ScanEntry> after{file("a.txt", "2"), file("new.txt", "y")};
     for (const auto& change : reconcile(before, after).changes) {
-        EXPECT_FALSE(change.reason.empty())
-            << "no reason for " << change.entry.path.display();
+        EXPECT_FALSE(change.reason.empty()) << "no reason for " << change.entry.path.display();
     }
 }
 

@@ -1,12 +1,12 @@
 #include "syncbox/sync/engine.hpp"
 
-#include <spdlog/spdlog.h>
-
 #include <algorithm>
 #include <map>
 #include <system_error>
 #include <thread>
 #include <utility>
+
+#include <spdlog/spdlog.h>
 
 #include "syncbox/filesystem/scanner.hpp"
 #include "syncbox/models/conflict_name.hpp"
@@ -22,8 +22,7 @@ namespace {
 constexpr int kCompletedHistory = 200;
 
 [[nodiscard]] EngineError store_error(const state::StoreError& error, std::string_view what) {
-    return EngineError{EngineFailure::StateStore,
-                       std::string{what} + ": " + error.message};
+    return EngineError{EngineFailure::StateStore, std::string{what} + ": " + error.message};
 }
 
 /// Transport-level failures are worth another pass; everything else means
@@ -32,11 +31,10 @@ constexpr int kCompletedHistory = 200;
     return kind != net::TransportErrorKind::Configuration;
 }
 
-[[nodiscard]] EngineError transport_error(const net::TransportError& error,
-                                          std::string_view what) {
-    return EngineError{is_retryable(error.kind) ? EngineFailure::Transport
-                                                : EngineFailure::Configuration,
-                       std::string{what} + ": " + error.message};
+[[nodiscard]] EngineError transport_error(const net::TransportError& error, std::string_view what) {
+    return EngineError{
+        is_retryable(error.kind) ? EngineFailure::Transport : EngineFailure::Configuration,
+        std::string{what} + ": " + error.message};
 }
 
 /// A stable identity for one logical operation (spec 17.3). Derived from
@@ -72,11 +70,11 @@ void remove_and_prune(const std::filesystem::path& root, const std::filesystem::
 std::string_view to_string(EngineFailure failure) noexcept {
     switch (failure) {
         case EngineFailure::Configuration: return "configuration";
-        case EngineFailure::Unauthorized:  return "unauthorized";
-        case EngineFailure::Transport:     return "transport";
-        case EngineFailure::Protocol:      return "protocol";
-        case EngineFailure::LocalIo:       return "local_io";
-        case EngineFailure::StateStore:    return "state_store";
+        case EngineFailure::Unauthorized: return "unauthorized";
+        case EngineFailure::Transport: return "transport";
+        case EngineFailure::Protocol: return "protocol";
+        case EngineFailure::LocalIo: return "local_io";
+        case EngineFailure::StateStore: return "state_store";
     }
     return "unknown";
 }
@@ -104,13 +102,13 @@ Expected<void, EngineError> Engine::prepare() {
     std::error_code ec;
     std::filesystem::create_directories(config_.root, ec);
     if (ec) {
-        return syncbox::Unexpected(EngineError{
-            EngineFailure::Configuration,
-            "cannot create sync root " + config_.root.string() + ": " + ec.message()});
+        return syncbox::Unexpected(
+            EngineError{EngineFailure::Configuration,
+                        "cannot create sync root " + config_.root.string() + ": " + ec.message()});
     }
     if (!std::filesystem::is_directory(config_.root)) {
-        return syncbox::Unexpected(EngineError{
-            EngineFailure::Configuration, config_.root.string() + " is not a directory"});
+        return syncbox::Unexpected(EngineError{EngineFailure::Configuration,
+                                               config_.root.string() + " is not a directory"});
     }
 
     // Work the last run was in the middle of is resumable, not lost
@@ -154,10 +152,10 @@ Expected<PassStats, EngineError> Engine::pull(PassStats& stats) {
                 EngineError{EngineFailure::Unauthorized, "the access token was rejected"});
         }
         if (response->status != 200) {
-            return syncbox::Unexpected(EngineError{
-                EngineFailure::Protocol,
-                "reading changes returned " + std::to_string(response->status) + ": " +
-                    response->body});
+            return syncbox::Unexpected(
+                EngineError{EngineFailure::Protocol, "reading changes returned " +
+                                                         std::to_string(response->status) + ": " +
+                                                         response->body});
         }
 
         const auto page = response->json();
@@ -196,8 +194,7 @@ Expected<PassStats, EngineError> Engine::pull(PassStats& stats) {
         // Acknowledge only what was applied, and only after it was applied.
         auto acked = client_.post_json(
             "/api/v1/sync/ack",
-            nlohmann::json{{"sync_root_id", config_.sync_root_id},
-                           {"cursor", stats.cursor_after}},
+            nlohmann::json{{"sync_root_id", config_.sync_root_id}, {"cursor", stats.cursor_after}},
             operation_id("ack", config_.sync_root_id, std::to_string(stats.cursor_after), ""),
             authorized());
         if (!acked) {
@@ -215,9 +212,8 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
     const auto path = models::RelativePath::make(event.path);
     if (!path) {
         return syncbox::Unexpected(EngineError{
-            EngineFailure::Protocol,
-            "the server sent an unusable path '" + event.path + "': " +
-                std::string{models::describe(path.error())}});
+            EngineFailure::Protocol, "the server sent an unusable path '" + event.path +
+                                         "': " + std::string{models::describe(path.error())}});
     }
 
     auto known = store_.find_file(path->normalized());
@@ -278,8 +274,7 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
         }
         remove_and_prune(config_.root, old_absolute);
 
-        if (auto moved = store_.move_file(from->normalized(), path->display(),
-                                           path->normalized());
+        if (auto moved = store_.move_file(from->normalized(), path->display(), path->normalized());
             !moved) {
             return syncbox::Unexpected(store_error(moved.error(), "recording a rename"));
         }
@@ -289,8 +284,8 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
 
     // create or update.
     if (event.version_id.empty()) {
-        return syncbox::Unexpected(EngineError{
-            EngineFailure::Protocol, "a content event arrived without a version id"});
+        return syncbox::Unexpected(
+            EngineError{EngineFailure::Protocol, "a content event arrived without a version id"});
     }
     if (known->has_value() && (*known)->remote_version_id == event.version_id) {
         // Our own upload coming back, or a version already applied.
@@ -313,9 +308,9 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
                                                     config_.sync_root_id);
             if (!aside) {
                 return syncbox::Unexpected(EngineError{
-                    EngineFailure::LocalIo,
-                    "cannot name a conflict copy of " + path->display() + ": " +
-                        std::string{models::describe(aside.error())}});
+                    EngineFailure::LocalIo, "cannot name a conflict copy of " + path->display() +
+                                                ": " +
+                                                std::string{models::describe(aside.error())}});
             }
 
             const auto stashed = absolute_path(aside->display());
@@ -324,8 +319,8 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
             std::filesystem::rename(target, stashed, move_ec);
             if (move_ec) {
                 return syncbox::Unexpected(EngineError{
-                    EngineFailure::LocalIo, "cannot preserve the local edit to " +
-                                                path->display() + ": " + move_ec.message()});
+                    EngineFailure::LocalIo, "cannot preserve the local edit to " + path->display() +
+                                                ": " + move_ec.message()});
             }
             spdlog::warn("{} was edited locally and remotely; the local edit is now {}",
                          path->display(), aside->display());
@@ -336,9 +331,9 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
     std::error_code ec;
     std::filesystem::create_directories(target.parent_path(), ec);
     if (ec) {
-        return syncbox::Unexpected(EngineError{
-            EngineFailure::LocalIo,
-            "cannot create " + target.parent_path().string() + ": " + ec.message()});
+        return syncbox::Unexpected(
+            EngineError{EngineFailure::LocalIo,
+                        "cannot create " + target.parent_path().string() + ": " + ec.message()});
     }
 
     transfer::DownloadRequest download;
@@ -355,8 +350,7 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
         if (error.kind == transfer::DownloadFailure::NotFound) {
             // The version is gone, which a later event will explain. Do not
             // wedge the feed on it.
-            spdlog::warn("version {} for {} is gone; skipping", event.version_id,
-                         path->display());
+            spdlog::warn("version {} for {} is gone; skipping", event.version_id, path->display());
             ++stats.remote_skipped;
             return {};
         }
@@ -379,8 +373,7 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
     const auto written = std::filesystem::last_write_time(target, time_ec);
     if (!time_ec) {
         record.modified_unix_ns =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                written.time_since_epoch())
+            std::chrono::duration_cast<std::chrono::nanoseconds>(written.time_since_epoch())
                 .count();
     }
 
@@ -407,13 +400,12 @@ Expected<void, EngineError> Engine::scan_and_queue(PassStats& stats) {
         auto path = models::RelativePath::make(file.relative_path);
         if (!path) continue;  // Written by a build that allowed it; ignore.
         // RelativePath has no default, so the entry is built in one go.
-        previous.push_back(filesystem::ScanEntry{
-            .path = *path,
-            .type = filesystem::EntryType::File,
-            .size_bytes = file.size_bytes,
-            .modified_unix_ns = file.modified_unix_ns,
-            .content_hash = file.content_hash,
-            .identity = std::nullopt});
+        previous.push_back(filesystem::ScanEntry{.path = *path,
+                                                 .type = filesystem::EntryType::File,
+                                                 .size_bytes = file.size_bytes,
+                                                 .modified_unix_ns = file.modified_unix_ns,
+                                                 .content_hash = file.content_hash,
+                                                 .identity = std::nullopt});
         by_normalized.emplace(file.normalized_path, &file);
     }
 
@@ -504,8 +496,7 @@ Expected<void, EngineError> Engine::scan_and_queue(PassStats& stats) {
                 if (record == nullptr || !record->remote_file_id) {
                     // Never reached the server, so there is nothing to
                     // delete there; just stop tracking it.
-                    if (auto forgotten = store_.forget_file(entry.path.normalized());
-                        !forgotten) {
+                    if (auto forgotten = store_.forget_file(entry.path.normalized()); !forgotten) {
                         return syncbox::Unexpected(
                             store_error(forgotten.error(), "forgetting a file"));
                     }
@@ -513,9 +504,9 @@ Expected<void, EngineError> Engine::scan_and_queue(PassStats& stats) {
                 }
                 operation.type = state::OperationType::Delete;
                 operation.remote_file_id = record->remote_file_id;
-                operation.operation_id = operation_id("delete", config_.sync_root_id,
-                                                      operation.relative_path,
-                                                      *record->remote_file_id);
+                operation.operation_id =
+                    operation_id("delete", config_.sync_root_id, operation.relative_path,
+                                 *record->remote_file_id);
                 break;
             }
 
@@ -583,22 +574,21 @@ Expected<void, EngineError> Engine::drain(PassStats& stats) {
                 return syncbox::Unexpected(store_error(parked.error(), "parking an operation"));
             }
             ++stats.failed;
-            spdlog::error("giving up on {} {} after {} attempts",
-                          state::to_string(operation.type), operation.relative_path,
-                          operation.attempts);
+            spdlog::error("giving up on {} {} after {} attempts", state::to_string(operation.type),
+                          operation.relative_path, operation.attempts);
             continue;
         }
 
-        if (auto started = store_.set_operation_state(operation.id,
-                                                       state::OperationState::InProgress);
+        if (auto started =
+                store_.set_operation_state(operation.id, state::OperationState::InProgress);
             !started) {
             return syncbox::Unexpected(store_error(started.error(), "starting an operation"));
         }
 
         auto done = run_operation(operation, stats);
         if (done) {
-            if (auto finished = store_.set_operation_state(operation.id,
-                                                            state::OperationState::Completed);
+            if (auto finished =
+                    store_.set_operation_state(operation.id, state::OperationState::Completed);
                 !finished) {
                 return syncbox::Unexpected(
                     store_error(finished.error(), "completing an operation"));
@@ -622,8 +612,7 @@ Expected<void, EngineError> Engine::drain(PassStats& stats) {
         // An expired token or an unreachable server affects every remaining
         // operation, so stop the drain rather than burning an attempt on
         // each one.
-        if (error.kind == EngineFailure::Unauthorized ||
-            error.kind == EngineFailure::Transport) {
+        if (error.kind == EngineFailure::Unauthorized || error.kind == EngineFailure::Transport) {
             return syncbox::Unexpected(error);
         }
     }
@@ -635,14 +624,14 @@ Expected<void, EngineError> Engine::drain(PassStats& stats) {
 }
 
 Expected<void, EngineError> Engine::run_operation(const state::Operation& operation,
-                                                   PassStats& stats) {
+                                                  PassStats& stats) {
     switch (operation.type) {
         case state::OperationType::Upload: {
             const auto path = models::RelativePath::make(operation.relative_path);
             if (!path) {
-                return syncbox::Unexpected(EngineError{EngineFailure::Configuration,
-                                                        "queued an unusable path '" +
-                                                            operation.relative_path + "'"});
+                return syncbox::Unexpected(
+                    EngineError{EngineFailure::Configuration,
+                                "queued an unusable path '" + operation.relative_path + "'"});
             }
 
             transfer::UploadRequest request;
@@ -661,18 +650,14 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
                     case transfer::UploadFailure::Unauthorized:
                         kind = EngineFailure::Unauthorized;
                         break;
-                    case transfer::UploadFailure::Transport:
-                        kind = EngineFailure::Transport;
-                        break;
+                    case transfer::UploadFailure::Transport: kind = EngineFailure::Transport; break;
                     case transfer::UploadFailure::FileUnreadable:
                     case transfer::UploadFailure::FileChanged:
                         // The file moved or changed under us. Not an error
                         // worth parking: the next scan sees the new state.
                         kind = EngineFailure::LocalIo;
                         break;
-                    default:
-                        kind = EngineFailure::Protocol;
-                        break;
+                    default: kind = EngineFailure::Protocol; break;
                 }
                 return syncbox::Unexpected(
                     EngineError{kind, "uploading " + path->display() + ": " + error.message});
@@ -697,8 +682,7 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
                 if (!moved_to) {
                     return syncbox::Unexpected(EngineError{
                         EngineFailure::Protocol,
-                        "the server named a conflict copy we cannot use: " +
-                            *sent->conflict_path});
+                        "the server named a conflict copy we cannot use: " + *sent->conflict_path});
                 }
 
                 const auto destination = absolute_path(moved_to->display());
@@ -706,10 +690,10 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
                 std::filesystem::create_directories(destination.parent_path(), move_ec);
                 std::filesystem::rename(request.local_path, destination, move_ec);
                 if (move_ec) {
-                    return syncbox::Unexpected(EngineError{
-                        EngineFailure::LocalIo, "cannot move the conflicted file to " +
-                                                    destination.string() + ": " +
-                                                    move_ec.message()});
+                    return syncbox::Unexpected(
+                        EngineError{EngineFailure::LocalIo, "cannot move the conflicted file to " +
+                                                                destination.string() + ": " +
+                                                                move_ec.message()});
                 }
 
                 if (auto forgotten = store_.forget_file(path->normalized()); !forgotten) {
@@ -744,8 +728,7 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
             const auto written = std::filesystem::last_write_time(request.local_path, ec);
             if (!ec) {
                 record.modified_unix_ns =
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        written.time_since_epoch())
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(written.time_since_epoch())
                         .count();
             }
             if (auto existing = store_.find_file(path->normalized());
@@ -766,8 +749,7 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
                     EngineError{EngineFailure::Configuration, "a delete without a file id"});
             }
 
-            auto response = client_.del("/api/v1/files/" + *operation.remote_file_id,
-                                        authorized());
+            auto response = client_.del("/api/v1/files/" + *operation.remote_file_id, authorized());
             if (!response) {
                 return syncbox::Unexpected(transport_error(response.error(), "deleting"));
             }
@@ -779,16 +761,14 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
             // we wanted; treating that as a failure would retry forever.
             if (response->status != 200 && response->status != 404) {
                 return syncbox::Unexpected(EngineError{
-                    EngineFailure::Protocol, "deleting " + operation.relative_path +
-                                                 " returned " +
+                    EngineFailure::Protocol, "deleting " + operation.relative_path + " returned " +
                                                  std::to_string(response->status)});
             }
 
             const auto path = models::RelativePath::make(operation.relative_path);
             if (path) {
                 if (auto forgotten = store_.forget_file(path->normalized()); !forgotten) {
-                    return syncbox::Unexpected(
-                        store_error(forgotten.error(), "forgetting a file"));
+                    return syncbox::Unexpected(store_error(forgotten.error(), "forgetting a file"));
                 }
             }
             ++stats.remote_deleted;
@@ -810,19 +790,17 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
                     generation = std::stoll(*operation.base_version_id);
                 } catch (const std::exception&) {
                     return syncbox::Unexpected(EngineError{
-                        EngineFailure::Configuration,
-                        "a rename carried an unusable generation '" +
-                            *operation.base_version_id + "'"});
+                        EngineFailure::Configuration, "a rename carried an unusable generation '" +
+                                                          *operation.base_version_id + "'"});
                 }
             }
 
-            auto response = client_.post_json(
-                "/api/v1/sync/commit",
-                nlohmann::json{{"operation", "rename"},
-                               {"file_id", *operation.remote_file_id},
-                               {"new_path", *operation.target_path},
-                               {"expected_generation", generation}},
-                operation.operation_id, authorized());
+            auto response = client_.post_json("/api/v1/sync/commit",
+                                              nlohmann::json{{"operation", "rename"},
+                                                             {"file_id", *operation.remote_file_id},
+                                                             {"new_path", *operation.target_path},
+                                                             {"expected_generation", generation}},
+                                              operation.operation_id, authorized());
             if (!response) {
                 return syncbox::Unexpected(transport_error(response.error(), "renaming"));
             }
@@ -832,16 +810,16 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
             }
             if (response->status != 200) {
                 return syncbox::Unexpected(EngineError{
-                    EngineFailure::Protocol,
-                    "renaming " + operation.relative_path + " returned " +
-                        std::to_string(response->status) + ": " + response->body});
+                    EngineFailure::Protocol, "renaming " + operation.relative_path + " returned " +
+                                                 std::to_string(response->status) + ": " +
+                                                 response->body});
             }
 
             const auto from = models::RelativePath::make(operation.relative_path);
             const auto to = models::RelativePath::make(*operation.target_path);
             if (from && to) {
-                if (auto moved = store_.move_file(from->normalized(), to->display(),
-                                                   to->normalized());
+                if (auto moved =
+                        store_.move_file(from->normalized(), to->display(), to->normalized());
                     !moved) {
                     return syncbox::Unexpected(store_error(moved.error(), "recording a rename"));
                 }
@@ -870,12 +848,11 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
             // Downloads are driven by the change feed, which knows the
             // version; nothing queues one. Reaching here means a row from a
             // future version of the client.
-            return syncbox::Unexpected(EngineError{
-                EngineFailure::Configuration, "queued downloads are not supported"});
+            return syncbox::Unexpected(
+                EngineError{EngineFailure::Configuration, "queued downloads are not supported"});
     }
 
-    return syncbox::Unexpected(
-        EngineError{EngineFailure::Configuration, "unknown operation type"});
+    return syncbox::Unexpected(EngineError{EngineFailure::Configuration, "unknown operation type"});
 }
 
 // --- passes ---------------------------------------------------------------

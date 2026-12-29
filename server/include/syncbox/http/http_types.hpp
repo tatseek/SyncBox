@@ -38,13 +38,13 @@ using HeaderMap = syncbox::HeaderMap;
 /// A parsed inbound request.
 struct Request {
     Method method{Method::Get};
-    std::string target;                                       ///< Raw, exactly as received.
-    std::string path;                                         ///< Decoded, no query.
-    std::vector<std::pair<std::string, std::string>> query;   ///< Decoded, in order.
+    std::string target;                                      ///< Raw, exactly as received.
+    std::string path;                                        ///< Decoded, no query.
+    std::vector<std::pair<std::string, std::string>> query;  ///< Decoded, in order.
     HeaderMap headers;
     std::string body;
     std::map<std::string, std::string> params;  ///< Filled by the router from `{name}` segments.
-    std::string request_id;                     ///< Assigned per connection-request, echoed in logs.
+    std::string request_id;  ///< Assigned per connection-request, echoed in logs.
 
     /// Returns the header value, or nullptr when absent.
     [[nodiscard]] const std::string* header(std::string_view name) const;

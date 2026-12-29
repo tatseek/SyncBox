@@ -9,12 +9,12 @@ namespace syncbox::net {
 
 std::string_view to_string(Method method) {
     switch (method) {
-        case Method::Get:    return "GET";
-        case Method::Post:   return "POST";
-        case Method::Put:    return "PUT";
-        case Method::Patch:  return "PATCH";
+        case Method::Get: return "GET";
+        case Method::Post: return "POST";
+        case Method::Put: return "PUT";
+        case Method::Patch: return "PATCH";
         case Method::Delete: return "DELETE";
-        case Method::Head:   return "HEAD";
+        case Method::Head: return "HEAD";
     }
     return "GET";
 }
@@ -24,8 +24,7 @@ bool is_idempotent(Method method) {
         case Method::Get:
         case Method::Put:
         case Method::Delete:
-        case Method::Head:
-            return true;
+        case Method::Head: return true;
         case Method::Post:
         case Method::Patch:
             // PATCH is not idempotent in general: whether it is depends on the

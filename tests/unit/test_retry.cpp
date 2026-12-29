@@ -70,9 +70,7 @@ TEST(RetryClassification, NotImplementedIsPermanent) {
     EXPECT_FALSE(is_retryable_status(501));
 }
 
-TEST(Backoff, FirstAttemptDoesNotWait) {
-    EXPECT_EQ(backoff_delay(deterministic(), 1, 0.0), 0ms);
-}
+TEST(Backoff, FirstAttemptDoesNotWait) { EXPECT_EQ(backoff_delay(deterministic(), 1, 0.0), 0ms); }
 
 TEST(Backoff, GrowsGeometrically) {
     const auto policy = deterministic();
@@ -107,8 +105,8 @@ TEST(Backoff, JitterOnlySubtracts) {
     policy.jitter = 0.5;
 
     // Nominal for attempt 3 is 200 ms; jitter removes up to half.
-    EXPECT_EQ(backoff_delay(policy, 3, 0.0), 200ms);   // no reduction
-    EXPECT_EQ(backoff_delay(policy, 3, 1.0), 100ms);   // maximum reduction
+    EXPECT_EQ(backoff_delay(policy, 3, 0.0), 200ms);  // no reduction
+    EXPECT_EQ(backoff_delay(policy, 3, 1.0), 100ms);  // maximum reduction
     EXPECT_EQ(backoff_delay(policy, 3, 0.5), 150ms);
 }
 

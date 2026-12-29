@@ -1,5 +1,3 @@
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -10,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <gtest/gtest.h>
+
 #include "syncbox/watcher/file_watcher.hpp"
 
 namespace {
@@ -19,8 +19,8 @@ using namespace std::chrono_literals;
 using syncbox::watcher::EventKind;
 using syncbox::watcher::FileEvent;
 using syncbox::watcher::FileWatcher;
-using syncbox::watcher::WatchError;
 using syncbox::watcher::make_file_watcher;
+using syncbox::watcher::WatchError;
 
 /// How long a test waits for an expected event before giving up. Generous:
 /// a loaded CI machine is slow, and a false failure here is worse than a
@@ -30,7 +30,7 @@ constexpr auto kTimeout = 10s;
 /// Collects events from a watcher thread and lets a test wait for a
 /// predicate, rather than sleeping and hoping.
 class EventCollector {
-  public:
+public:
     void operator()(const FileEvent& event) {
         {
             const std::lock_guard lock{mutex_};
@@ -41,11 +41,9 @@ class EventCollector {
 
     /// Waits until @p predicate is satisfied by the events seen so far.
     template <typename Predicate>
-    [[nodiscard]] bool wait_for(Predicate predicate,
-                                std::chrono::milliseconds timeout = kTimeout) {
+    [[nodiscard]] bool wait_for(Predicate predicate, std::chrono::milliseconds timeout = kTimeout) {
         std::unique_lock lock{mutex_};
-        return changed_.wait_for(lock, timeout,
-                                 [&] { return predicate(events_); });
+        return changed_.wait_for(lock, timeout, [&] { return predicate(events_); });
     }
 
     /// Waits for an event of @p kind naming @p display.
@@ -53,11 +51,10 @@ class EventCollector {
                                       std::chrono::milliseconds timeout = kTimeout) {
         return wait_for(
             [kind, display](const std::vector<FileEvent>& events) {
-                return std::any_of(events.begin(), events.end(),
-                                   [kind, display](const FileEvent& e) {
-                                       return e.kind == kind && e.path.has_value() &&
-                                              e.path->display() == display;
-                                   });
+                return std::any_of(
+                    events.begin(), events.end(), [kind, display](const FileEvent& e) {
+                        return e.kind == kind && e.path.has_value() && e.path->display() == display;
+                    });
             },
             timeout);
     }
@@ -77,14 +74,14 @@ class EventCollector {
         events_.clear();
     }
 
-  private:
+private:
     std::mutex mutex_;
     std::condition_variable changed_;
     std::vector<FileEvent> events_;
 };
 
 class TempDir {
-  public:
+public:
     TempDir() {
         static std::atomic<int> counter{0};
         root_ = fs::temp_directory_path() /
@@ -108,7 +105,7 @@ class TempDir {
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
     }
 
-  private:
+private:
     fs::path root_;
 };
 
@@ -130,8 +127,7 @@ TEST(FileWatcher, StartsAndStops) {
 
     EventCollector collector;
     const auto started = (*watcher)->start(std::ref(collector));
-    ASSERT_TRUE(started.has_value())
-        << syncbox::watcher::describe(started.error());
+    ASSERT_TRUE(started.has_value()) << syncbox::watcher::describe(started.error());
     EXPECT_TRUE((*watcher)->running());
 
     (*watcher)->stop();
@@ -215,9 +211,9 @@ TEST(FileWatcher, RootThatIsAFileIsRejected) {
 }
 
 TEST(FileWatcher, EveryErrorHasADescription) {
-    for (const auto e : {WatchError::RootMissing, WatchError::RootNotDirectory,
-                         WatchError::AccessDenied, WatchError::AlreadyRunning,
-                         WatchError::PlatformFailure, WatchError::Unsupported}) {
+    for (const auto e :
+         {WatchError::RootMissing, WatchError::RootNotDirectory, WatchError::AccessDenied,
+          WatchError::AlreadyRunning, WatchError::PlatformFailure, WatchError::Unsupported}) {
         EXPECT_FALSE(syncbox::watcher::describe(e).empty());
         EXPECT_NE(syncbox::watcher::describe(e), "unknown watch error");
     }
@@ -228,14 +224,13 @@ TEST(FileWatcher, EveryErrorHasADescription) {
 
 /// Fixture for tests that make real filesystem changes.
 class WatcherEvents : public ::testing::Test {
-  protected:
+protected:
     void SetUp() override {
         auto created = make_file_watcher(tmp_.root());
         ASSERT_TRUE(created.has_value());
         watcher_ = std::move(*created);
         const auto started = watcher_->start(std::ref(collector_));
-        ASSERT_TRUE(started.has_value())
-            << syncbox::watcher::describe(started.error());
+        ASSERT_TRUE(started.has_value()) << syncbox::watcher::describe(started.error());
         // No sleep here on purpose: start() guarantees the first read is
         // issued before it returns, so changes made now cannot be missed.
     }
@@ -282,15 +277,13 @@ TEST_F(WatcherEvents, ReportsRenameWithBothPaths) {
     fs::rename(tmp_.root() / "before.txt", tmp_.root() / "after.txt");
 
     ASSERT_TRUE(collector_.wait_for([](const std::vector<FileEvent>& events) {
-        return std::any_of(events.begin(), events.end(), [](const FileEvent& e) {
-            return e.kind == EventKind::Renamed;
-        });
+        return std::any_of(events.begin(), events.end(),
+                           [](const FileEvent& e) { return e.kind == EventKind::Renamed; });
     })) << "no rename event arrived";
 
     const auto events = collector_.snapshot();
-    const auto it = std::find_if(events.begin(), events.end(), [](const FileEvent& e) {
-        return e.kind == EventKind::Renamed;
-    });
+    const auto it = std::find_if(events.begin(), events.end(),
+                                 [](const FileEvent& e) { return e.kind == EventKind::Renamed; });
     ASSERT_NE(it, events.end());
     // The contract: a Renamed always carries both halves.
     ASSERT_TRUE(it->old_path.has_value());
@@ -358,9 +351,9 @@ TEST_F(WatcherEvents, SurvivesABurstOfChanges) {
     }
 
     EXPECT_TRUE(collector_.wait_for([](const std::vector<FileEvent>& events) {
-        const bool overflowed = std::any_of(
-            events.begin(), events.end(),
-            [](const FileEvent& e) { return e.kind == EventKind::Overflow; });
+        const bool overflowed = std::any_of(events.begin(), events.end(), [](const FileEvent& e) {
+            return e.kind == EventKind::Overflow;
+        });
         return overflowed || events.size() >= kFiles;
     })) << "burst produced neither full coverage nor an overflow signal; "
            "events were lost silently";

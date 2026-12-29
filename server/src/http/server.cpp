@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdio>
-#include <optional>
 #include <condition_variable>
+#include <cstdio>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <set>
 #include <string>
@@ -105,9 +105,7 @@ void apply_cors(const Request& request, Response& response,
     response.with_header("Access-Control-Max-Age", "600");
 }
 
-std::string server_header() {
-    return "SyncBox/" + std::string{syncbox::version::semantic()};
-}
+std::string server_header() { return "SyncBox/" + std::string{syncbox::version::semantic()}; }
 
 }  // namespace
 
@@ -130,8 +128,8 @@ struct detail::ServerState : std::enable_shared_from_this<detail::ServerState> {
     std::atomic<int> active_requests{0};
 
     std::mutex mutex;
-    std::condition_variable idle_cv;   ///< Signalled when active_requests hits zero.
-    std::condition_variable stop_cv;   ///< Signalled when the server has stopped.
+    std::condition_variable idle_cv;  ///< Signalled when active_requests hits zero.
+    std::condition_variable stop_cv;  ///< Signalled when the server has stopped.
 
     /// Live connections, so an idle keep-alive one can be closed at shutdown
     /// instead of holding the whole grace period while blocked on a read.
@@ -228,8 +226,8 @@ private:
         Request request;
         request.request_id = make_request_id();
         request.target = std::string{beast_request.target()};
-        keep_alive_ = beast_request.keep_alive() &&
-                      !state_->stopping.load(std::memory_order_acquire);
+        keep_alive_ =
+            beast_request.keep_alive() && !state_->stopping.load(std::memory_order_acquire);
 
         const auto method = method_from_string(std::string{beast_request.method_string()});
         const auto target = parse_target(request.target);
@@ -449,8 +447,8 @@ Expected<void, std::string> HttpServer::start() {
     impl.acceptor.bind(endpoint, ec);
     if (ec) {
         return Unexpected<std::string>{"bind to " + impl.config.bind_address + ":" +
-                                       std::to_string(impl.config.port) + " failed: " +
-                                       ec.message()};
+                                       std::to_string(impl.config.port) +
+                                       " failed: " + ec.message()};
     }
 
     impl.acceptor.listen(asio::socket_base::max_listen_connections, ec);
@@ -464,9 +462,9 @@ Expected<void, std::string> HttpServer::start() {
     // holds any connection made the instant start() returns.
     impl.do_accept();
 
-    const unsigned threads =
-        impl.config.threads > 0 ? impl.config.threads
-                                : std::max(1u, std::thread::hardware_concurrency());
+    const unsigned threads = impl.config.threads > 0
+                                 ? impl.config.threads
+                                 : std::max(1u, std::thread::hardware_concurrency());
 
     impl.workers.reserve(threads);
     for (unsigned i = 0; i < threads; ++i) {

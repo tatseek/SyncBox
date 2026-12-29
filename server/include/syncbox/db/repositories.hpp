@@ -91,8 +91,7 @@ DbResult<bool> revoke_by_id(pqxx::work& tx, std::string_view id);
 
 namespace sync_roots {
 
-DbResult<models::SyncRoot> create(pqxx::work& tx, std::string_view user_id,
-                                  std::string_view name);
+DbResult<models::SyncRoot> create(pqxx::work& tx, std::string_view user_id, std::string_view name);
 
 DbResult<std::optional<models::SyncRoot>> find_by_id(pqxx::work& tx, std::string_view id);
 DbResult<std::vector<models::SyncRoot>> list_for_user(pqxx::work& tx, std::string_view user_id);
@@ -127,8 +126,8 @@ DbResult<std::int64_t> get(pqxx::work& tx, std::string_view device_id,
 
 /// Moves the cursor forward. Never backward: an acknowledgement that arrives
 /// out of order must not re-deliver changes the device already applied.
-DbResult<void> advance(pqxx::work& tx, std::string_view device_id,
-                       std::string_view sync_root_id, std::int64_t last_event_seq);
+DbResult<void> advance(pqxx::work& tx, std::string_view device_id, std::string_view sync_root_id,
+                       std::int64_t last_event_seq);
 
 }  // namespace device_cursors
 
@@ -177,8 +176,8 @@ DbResult<std::vector<models::FileRecord>> list_active(pqxx::work& tx,
 /// @p expected_generation is the stale-base check (ADR-007): when it does not
 /// match, another device moved the file first and this rename is refused with
 /// DbErrorKind::Conflict rather than silently overwriting their move.
-DbResult<void> rename(pqxx::work& tx, std::string_view file_id,
-                      std::string_view new_relative_path, std::int64_t expected_generation);
+DbResult<void> rename(pqxx::work& tx, std::string_view file_id, std::string_view new_relative_path,
+                      std::int64_t expected_generation);
 
 /// Tombstones the file and bumps `path_generation`, freeing the path for
 /// reuse under the partial unique index.
@@ -194,14 +193,12 @@ namespace file_versions {
 /// first version". A mismatch with the file's current version is a Conflict.
 DbResult<models::FileVersion> create(pqxx::work& tx, std::string_view file_id,
                                      std::string_view user_id, std::string_view content_hash,
-                                     std::int64_t size_bytes,
-                                     std::optional<std::string> device_id,
+                                     std::int64_t size_bytes, std::optional<std::string> device_id,
                                      std::optional<std::string> expected_base);
 
 DbResult<std::optional<models::FileVersion>> find_by_id(pqxx::work& tx, std::string_view id);
 
-DbResult<std::vector<models::FileVersion>> list_for_file(pqxx::work& tx,
-                                                         std::string_view file_id);
+DbResult<std::vector<models::FileVersion>> list_for_file(pqxx::work& tx, std::string_view file_id);
 
 }  // namespace file_versions
 
@@ -290,7 +287,7 @@ DbResult<models::SyncError> report(pqxx::work& tx, const Report& report);
 /// Open errors, most recently seen first. @p include_resolved folds in the
 /// history, which the dashboard offers but does not show by default.
 DbResult<std::vector<models::SyncError>> list_for_user(pqxx::work& tx, std::string_view user_id,
-                                                        bool include_resolved, int limit);
+                                                       bool include_resolved, int limit);
 
 DbResult<std::optional<models::SyncError>> find_by_id(pqxx::work& tx, std::string_view id);
 
@@ -323,11 +320,11 @@ namespace insight {
 /// The overview page, in one round trip.
 struct Summary {
     std::int64_t sync_root_count{0};
-    std::int64_t device_count{0};         ///< Not revoked.
+    std::int64_t device_count{0};  ///< Not revoked.
     std::int64_t revoked_device_count{0};
-    std::int64_t file_count{0};           ///< Active files; directories excluded.
+    std::int64_t file_count{0};  ///< Active files; directories excluded.
     std::int64_t directory_count{0};
-    std::int64_t deleted_file_count{0};   ///< Tombstones; they still cost a row.
+    std::int64_t deleted_file_count{0};  ///< Tombstones; they still cost a row.
     std::int64_t version_count{0};
 
     /// Bytes this user's content actually occupies: the sum over distinct

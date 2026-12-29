@@ -14,18 +14,17 @@ constexpr std::string_view kIllegalCharacters = "<>:\"|?*";
 /// Device names reserved by Win32 in every directory. A name matches when the
 /// stem equals one of these, so "CON", "con.txt" and "Con.tar.gz" all match.
 constexpr std::array<std::string_view, 22> kReservedNames{
-    "CON", "PRN",  "AUX",  "NUL",  "COM1", "COM2", "COM3", "COM4",
-    "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3",
-    "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};
+    "CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+    "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};
 
 [[nodiscard]] char ascii_lower(char c) noexcept {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
 [[nodiscard]] bool equals_ascii_ci(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() &&
-           std::equal(a.begin(), a.end(), b.begin(),
-                      [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return ascii_lower(x) == ascii_lower(y);
+           });
 }
 
 /// Splits on '/' without collapsing anything: an empty component is an error
@@ -65,24 +64,17 @@ constexpr std::array<std::string_view, 22> kReservedNames{
 
 std::string_view describe(PathError error) noexcept {
     switch (error) {
-        case PathError::Empty:
-            return "path is empty";
-        case PathError::Absolute:
-            return "path must be relative to the sync root";
-        case PathError::DotComponent:
-            return "path contains a '.' component";
-        case PathError::TraversalComponent:
-            return "path contains a '..' component";
-        case PathError::EmptyComponent:
-            return "path contains an empty component";
+        case PathError::Empty: return "path is empty";
+        case PathError::Absolute: return "path must be relative to the sync root";
+        case PathError::DotComponent: return "path contains a '.' component";
+        case PathError::TraversalComponent: return "path contains a '..' component";
+        case PathError::EmptyComponent: return "path contains an empty component";
         case PathError::TrailingDotOrSpace:
             return "a path component ends with '.' or a space, which Windows strips";
-        case PathError::ReservedName:
-            return "a path component is a Windows reserved device name";
+        case PathError::ReservedName: return "a path component is a Windows reserved device name";
         case PathError::IllegalCharacter:
             return "path contains a character that is illegal on Windows";
-        case PathError::TooLong:
-            return "path exceeds the maximum supported length";
+        case PathError::TooLong: return "path exceeds the maximum supported length";
     }
     return "unknown path error";
 }
@@ -99,13 +91,11 @@ std::string fold_case_ascii(std::string_view input) {
 bool is_reserved_device_name(std::string_view component) noexcept {
     // Compare the stem only: Win32 reserves "CON" in "CON.txt" as well.
     const std::size_t dot = component.find('.');
-    const std::string_view stem = (dot == std::string_view::npos)
-                                      ? component
-                                      : component.substr(0, dot);
-    return std::any_of(kReservedNames.begin(), kReservedNames.end(),
-                       [stem](std::string_view reserved) {
-                           return equals_ascii_ci(stem, reserved);
-                       });
+    const std::string_view stem =
+        (dot == std::string_view::npos) ? component : component.substr(0, dot);
+    return std::any_of(
+        kReservedNames.begin(), kReservedNames.end(),
+        [stem](std::string_view reserved) { return equals_ascii_ci(stem, reserved); });
 }
 
 Expected<RelativePath, PathError> RelativePath::make(std::string_view raw) {
@@ -164,8 +154,8 @@ Expected<RelativePath, PathError> RelativePath::make(std::string_view raw) {
     return RelativePath{std::move(unified), std::move(normalized)};
 }
 
-Expected<RelativePath, PathError> RelativePath::relative_to(
-    const std::filesystem::path& absolute, const std::filesystem::path& root) {
+Expected<RelativePath, PathError> RelativePath::relative_to(const std::filesystem::path& absolute,
+                                                            const std::filesystem::path& root) {
     std::error_code ec;
     const std::filesystem::path rel = std::filesystem::relative(absolute, root, ec);
     if (ec || rel.empty()) {
@@ -176,15 +166,12 @@ Expected<RelativePath, PathError> RelativePath::relative_to(
     return make(rel.generic_string());
 }
 
-std::vector<std::string_view> RelativePath::components() const {
-    return split(display_);
-}
+std::vector<std::string_view> RelativePath::components() const { return split(display_); }
 
 std::string_view RelativePath::filename() const noexcept {
     const std::size_t slash = display_.find_last_of('/');
-    return (slash == std::string::npos)
-               ? std::string_view{display_}
-               : std::string_view{display_}.substr(slash + 1);
+    return (slash == std::string::npos) ? std::string_view{display_}
+                                        : std::string_view{display_}.substr(slash + 1);
 }
 
 std::filesystem::path RelativePath::to_native(const std::filesystem::path& root) const {

@@ -73,7 +73,7 @@ struct DebounceOptions {
 /// Thread-safe: the watcher thread calls `offer()` while another thread
 /// calls `poll()`.
 class EventDebouncer {
-  public:
+public:
     using Clock = std::chrono::steady_clock;
 
     explicit EventDebouncer(DebounceOptions options = {});
@@ -102,7 +102,7 @@ class EventDebouncer {
 
     [[nodiscard]] const DebounceOptions& options() const noexcept { return options_; }
 
-  private:
+private:
     struct Pending {
         FileEvent event;
         Clock::time_point first_seen;

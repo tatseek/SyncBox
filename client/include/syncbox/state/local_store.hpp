@@ -31,11 +31,11 @@ struct sqlite3;
 namespace syncbox::state {
 
 enum class StoreErrorKind : std::uint8_t {
-    CannotOpen,   ///< The file or its directory could not be opened or created.
-    Migration,    ///< The schema could not be brought up to date.
-    Query,        ///< A statement failed.
-    Corrupt,      ///< The file is not a SyncBox state database.
-    Conflict,     ///< A uniqueness rule refused the write.
+    CannotOpen,  ///< The file or its directory could not be opened or created.
+    Migration,   ///< The schema could not be brought up to date.
+    Query,       ///< A statement failed.
+    Corrupt,     ///< The file is not a SyncBox state database.
+    Conflict,    ///< A uniqueness rule refused the write.
 };
 
 [[nodiscard]] std::string_view to_string(StoreErrorKind kind) noexcept;
@@ -51,8 +51,8 @@ struct StoreError {
 /// It is the base for the next upload, which is how a concurrent edit on
 /// another device is detected rather than overwritten (ADR-007).
 struct LocalFile {
-    std::string relative_path;   ///< Case-preserving, as displayed.
-    std::string normalized_path; ///< Case-folded; the identity used for lookup.
+    std::string relative_path;    ///< Case-preserving, as displayed.
+    std::string normalized_path;  ///< Case-folded; the identity used for lookup.
     std::uint64_t size_bytes{0};
     std::int64_t modified_unix_ns{0};
     std::string content_hash;
@@ -92,7 +92,7 @@ struct Operation {
     OperationState state{OperationState::Pending};
     std::string sync_root_id;
     std::string relative_path;
-    std::optional<std::string> target_path;   ///< Rename destination.
+    std::optional<std::string> target_path;  ///< Rename destination.
     std::optional<std::string> remote_file_id;
     std::optional<std::string> base_version_id;
     std::optional<std::string> content_hash;
@@ -135,8 +135,7 @@ class LocalStore {
 public:
     /// Opens or creates the database at @p path, creating parent
     /// directories and applying the schema.
-    [[nodiscard]] static Expected<LocalStore, StoreError> open(
-        const std::filesystem::path& path);
+    [[nodiscard]] static Expected<LocalStore, StoreError> open(const std::filesystem::path& path);
 
     /// An in-memory database, for tests.
     [[nodiscard]] static Expected<LocalStore, StoreError> open_in_memory();
@@ -192,8 +191,7 @@ public:
     /// Moves an operation to @p state, incrementing `attempts` when it
     /// enters `in_progress` and recording @p error otherwise.
     [[nodiscard]] Expected<void, StoreError> set_operation_state(
-        std::int64_t id, OperationState state,
-        std::optional<std::string> error = std::nullopt);
+        std::int64_t id, OperationState state, std::optional<std::string> error = std::nullopt);
 
     /// Drops completed rows older than @p keep_newest, so the queue does
     /// not grow without bound. Returns how many were removed.
@@ -224,7 +222,7 @@ public:
 
     /// Non-secret settings only (spec 14.3).
     [[nodiscard]] Expected<void, StoreError> set_config(std::string_view key,
-                                                         std::string_view value);
+                                                        std::string_view value);
     [[nodiscard]] Expected<std::optional<std::string>, StoreError> config(
         std::string_view key) const;
 
@@ -246,8 +244,9 @@ private:
 
     /// Shared by both open() overloads: applies pragmas and the schema,
     /// checks the stored version, and takes ownership of the handle.
-    [[nodiscard]] static Expected<LocalStore, StoreError> open_handle(
-        const std::string& uri, std::filesystem::path path, int flags);
+    [[nodiscard]] static Expected<LocalStore, StoreError> open_handle(const std::string& uri,
+                                                                      std::filesystem::path path,
+                                                                      int flags);
 
     [[nodiscard]] Expected<void, StoreError> begin();
     [[nodiscard]] Expected<void, StoreError> commit();

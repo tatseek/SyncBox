@@ -32,8 +32,7 @@ constexpr const char* kRootColumns =
 
 namespace sync_roots {
 
-DbResult<models::SyncRoot> create(pqxx::work& tx, std::string_view user_id,
-                                  std::string_view name) {
+DbResult<models::SyncRoot> create(pqxx::work& tx, std::string_view user_id, std::string_view name) {
     try {
         const std::string id = generate_uuid();
         const auto result =
@@ -87,8 +86,7 @@ DbResult<std::int64_t> allocate_event_seq(pqxx::work& tx, std::string_view sync_
             pqxx::params{std::string{sync_root_id}});
 
         if (result.empty()) {
-            return Unexpected<DbError>{
-                DbError{DbErrorKind::NotFound, "no such sync root", {}}};
+            return Unexpected<DbError>{DbError{DbErrorKind::NotFound, "no such sync root", {}}};
         }
         return result[0][0].as<std::int64_t>();
     } catch (const pqxx::sql_error& e) {
@@ -107,7 +105,8 @@ DbResult<void> append(pqxx::work& tx, const models::ChangeEvent& event) {
             "(sync_root_id, event_seq, file_id, version_id, event_type, path, old_path) "
             "VALUES ($1, $2, $3, $4, $5, $6, $7)",
             pqxx::params{event.sync_root_id, event.event_seq, event.file_id, event.version_id,
-                         std::string{models::to_string(event.event_type)}, event.path, event.old_path});
+                         std::string{models::to_string(event.event_type)}, event.path,
+                         event.old_path});
         return {};
     } catch (const pqxx::sql_error& e) {
         return Unexpected<DbError>{from_sql(e)};
@@ -131,9 +130,8 @@ DbResult<std::vector<models::ChangeEvent>> after(pqxx::work& tx, std::string_vie
             event.event_seq = row[1].as<std::int64_t>();
             event.file_id = row[2].as<std::string>();
             if (!row[3].is_null()) event.version_id = row[3].as<std::string>();
-            event.event_type =
-                models::change_event_type_from_string(row[4].as<std::string>()).value_or(
-                    models::ChangeEventType::Create);
+            event.event_type = models::change_event_type_from_string(row[4].as<std::string>())
+                                   .value_or(models::ChangeEventType::Create);
             event.path = row[5].as<std::string>();
             if (!row[6].is_null()) event.old_path = row[6].as<std::string>();
             event.created_at = row[7].is_null() ? 0 : row[7].as<models::UnixSeconds>();
@@ -163,8 +161,8 @@ DbResult<std::int64_t> get(pqxx::work& tx, std::string_view device_id,
     }
 }
 
-DbResult<void> advance(pqxx::work& tx, std::string_view device_id,
-                       std::string_view sync_root_id, std::int64_t last_event_seq) {
+DbResult<void> advance(pqxx::work& tx, std::string_view device_id, std::string_view sync_root_id,
+                       std::int64_t last_event_seq) {
     try {
         // GREATEST keeps the cursor monotonic. An acknowledgement that
         // arrives late must not rewind it and re-deliver changes the device
@@ -173,7 +171,8 @@ DbResult<void> advance(pqxx::work& tx, std::string_view device_id,
             "INSERT INTO device_cursors (device_id, sync_root_id, last_event_seq) "
             "VALUES ($1, $2, $3) "
             "ON CONFLICT (device_id, sync_root_id) DO UPDATE "
-            "SET last_event_seq = GREATEST(device_cursors.last_event_seq, EXCLUDED.last_event_seq), "
+            "SET last_event_seq = GREATEST(device_cursors.last_event_seq, "
+            "EXCLUDED.last_event_seq), "
             "    updated_at = now()",
             pqxx::params{std::string{device_id}, std::string{sync_root_id}, last_event_seq});
         return {};

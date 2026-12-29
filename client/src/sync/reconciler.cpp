@@ -12,8 +12,7 @@ using filesystem::ScanEntry;
 /// Outcome of comparing two entries known to sit at the same logical path.
 enum class ContentVerdict { Same, Different, Unknown };
 
-[[nodiscard]] ContentVerdict compare_content(const ScanEntry& before,
-                                             const ScanEntry& after,
+[[nodiscard]] ContentVerdict compare_content(const ScanEntry& before, const ScanEntry& after,
                                              const ReconcileOptions& options) {
     // A directory has no content of its own; its children are separate
     // entries and are compared in their own right.
@@ -37,8 +36,7 @@ enum class ContentVerdict { Same, Different, Unknown };
     if (before.modified_unix_ns != after.modified_unix_ns) {
         return ContentVerdict::Different;
     }
-    if (before.modified_unix_ns == 0 && after.modified_unix_ns == 0 &&
-        before.size_bytes == 0) {
+    if (before.modified_unix_ns == 0 && after.modified_unix_ns == 0 && before.size_bytes == 0) {
         // No hash, no timestamp, no size: nothing to go on.
         return ContentVerdict::Unknown;
     }
@@ -49,16 +47,11 @@ enum class ContentVerdict { Same, Different, Unknown };
 /// at it, then by normalized path for reproducibility.
 [[nodiscard]] int order_rank(ChangeType type) noexcept {
     switch (type) {
-        case ChangeType::Deleted:
-            return 0;
-        case ChangeType::TypeChanged:
-            return 1;
-        case ChangeType::Renamed:
-            return 2;
-        case ChangeType::Created:
-            return 3;
-        case ChangeType::Modified:
-            return 4;
+        case ChangeType::Deleted: return 0;
+        case ChangeType::TypeChanged: return 1;
+        case ChangeType::Renamed: return 2;
+        case ChangeType::Created: return 3;
+        case ChangeType::Modified: return 4;
     }
     return 5;
 }
@@ -67,22 +60,16 @@ enum class ContentVerdict { Same, Different, Unknown };
 
 std::string_view to_string(ChangeType type) noexcept {
     switch (type) {
-        case ChangeType::Created:
-            return "created";
-        case ChangeType::Modified:
-            return "modified";
-        case ChangeType::Deleted:
-            return "deleted";
-        case ChangeType::Renamed:
-            return "renamed";
-        case ChangeType::TypeChanged:
-            return "type_changed";
+        case ChangeType::Created: return "created";
+        case ChangeType::Modified: return "modified";
+        case ChangeType::Deleted: return "deleted";
+        case ChangeType::Renamed: return "renamed";
+        case ChangeType::TypeChanged: return "type_changed";
     }
     return "unknown";
 }
 
-ChangeSet reconcile(std::span<const ScanEntry> previous,
-                    std::span<const ScanEntry> current,
+ChangeSet reconcile(std::span<const ScanEntry> previous, std::span<const ScanEntry> current,
                     const ReconcileOptions& options) {
     ChangeSet result;
 
@@ -112,13 +99,12 @@ ChangeSet reconcile(std::span<const ScanEntry> previous,
         const ScanEntry& was = *it->second;
 
         if (was.type != entry.type) {
-            result.changes.push_back({.type = ChangeType::TypeChanged,
-                                      .entry = entry,
-                                      .old_path = std::nullopt,
-                                      .reason = std::string{"was a "} +
-                                                std::string{filesystem::to_string(was.type)} +
-                                                ", is now a " +
-                                                std::string{filesystem::to_string(entry.type)}});
+            result.changes.push_back(
+                {.type = ChangeType::TypeChanged,
+                 .entry = entry,
+                 .old_path = std::nullopt,
+                 .reason = std::string{"was a "} + std::string{filesystem::to_string(was.type)} +
+                           ", is now a " + std::string{filesystem::to_string(entry.type)}});
             ++result.stats.type_changed;
             continue;
         }
@@ -127,26 +113,22 @@ ChangeSet reconcile(std::span<const ScanEntry> previous,
         // treats this as a path change with no content change, so it must not
         // be reported as a delete plus a create.
         if (was.path.display() != entry.path.display()) {
-            result.changes.push_back(
-                {.type = ChangeType::Renamed,
-                 .entry = entry,
-                 .old_path = was.path,
-                 .reason = "letter case changed at the same logical path"});
+            result.changes.push_back({.type = ChangeType::Renamed,
+                                      .entry = entry,
+                                      .old_path = was.path,
+                                      .reason = "letter case changed at the same logical path"});
             ++result.stats.renamed;
             continue;
         }
 
         switch (compare_content(was, entry, options)) {
-            case ContentVerdict::Same:
-                ++result.stats.unchanged;
-                break;
+            case ContentVerdict::Same: ++result.stats.unchanged; break;
             case ContentVerdict::Different:
                 result.changes.push_back(
                     {.type = ChangeType::Modified,
                      .entry = entry,
                      .old_path = std::nullopt,
-                     .reason = (was.content_hash.has_value() &&
-                                entry.content_hash.has_value())
+                     .reason = (was.content_hash.has_value() && entry.content_hash.has_value())
                                    ? "content hash differs"
                                    : "size or modification time differs"});
                 ++result.stats.modified;
@@ -195,11 +177,11 @@ ChangeSet reconcile(std::span<const ScanEntry> previous,
 
             const ScanEntry& arrived = *appeared[match->second];
             appeared_claimed[match->second] = true;
-            result.changes.push_back({.type = ChangeType::Renamed,
-                                      .entry = arrived,
-                                      .old_path = gone.path,
-                                      .reason = "matched by file identity " +
-                                                gone.identity->to_string()});
+            result.changes.push_back(
+                {.type = ChangeType::Renamed,
+                 .entry = arrived,
+                 .old_path = gone.path,
+                 .reason = "matched by file identity " + gone.identity->to_string()});
             ++result.stats.renamed;
             it = disappeared.erase(it);
         }
@@ -224,21 +206,19 @@ ChangeSet reconcile(std::span<const ScanEntry> previous,
         ++result.stats.deleted;
     }
 
-    std::sort(result.changes.begin(), result.changes.end(),
-              [](const Change& a, const Change& b) {
-                  const int ra = order_rank(a.type);
-                  const int rb = order_rank(b.type);
-                  if (ra != rb) {
-                      return ra < rb;
-                  }
-                  return a.entry.path.normalized() < b.entry.path.normalized();
-              });
+    std::sort(result.changes.begin(), result.changes.end(), [](const Change& a, const Change& b) {
+        const int ra = order_rank(a.type);
+        const int rb = order_rank(b.type);
+        if (ra != rb) {
+            return ra < rb;
+        }
+        return a.entry.path.normalized() < b.entry.path.normalized();
+    });
 
     return result;
 }
 
-ChangeSet reconcile(const filesystem::ScanResult& previous,
-                    const filesystem::ScanResult& current,
+ChangeSet reconcile(const filesystem::ScanResult& previous, const filesystem::ScanResult& current,
                     const ReconcileOptions& options) {
     return reconcile(std::span{previous.entries}, std::span{current.entries}, options);
 }

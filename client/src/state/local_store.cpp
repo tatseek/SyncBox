@@ -1,8 +1,7 @@
 #include "syncbox/state/local_store.hpp"
 
-#include <sqlite3.h>
-
 #include <chrono>
+#include <sqlite3.h>
 #include <utility>
 
 namespace syncbox::state {
@@ -141,8 +140,7 @@ private:
                        static_cast<std::size_t>(sqlite3_column_bytes(statement, index))};
 }
 
-[[nodiscard]] std::optional<std::string> column_optional_text(sqlite3_stmt* statement,
-                                                              int index) {
+[[nodiscard]] std::optional<std::string> column_optional_text(sqlite3_stmt* statement, int index) {
     if (sqlite3_column_type(statement, index) == SQLITE_NULL) return std::nullopt;
     return column_text(statement, index);
 }
@@ -151,10 +149,10 @@ private:
     Operation operation;
     operation.id = sqlite3_column_int64(statement, 0);
     operation.operation_id = column_text(statement, 1);
-    operation.type = operation_type_from_string(column_text(statement, 2))
-                         .value_or(OperationType::Upload);
-    operation.state = operation_state_from_string(column_text(statement, 3))
-                          .value_or(OperationState::Failed);
+    operation.type =
+        operation_type_from_string(column_text(statement, 2)).value_or(OperationType::Upload);
+    operation.state =
+        operation_state_from_string(column_text(statement, 3)).value_or(OperationState::Failed);
     operation.sync_root_id = column_text(statement, 4);
     operation.relative_path = column_text(statement, 5);
     operation.target_path = column_optional_text(statement, 6);
@@ -206,31 +204,31 @@ constexpr const char* kFileColumns =
 std::string_view to_string(StoreErrorKind kind) noexcept {
     switch (kind) {
         case StoreErrorKind::CannotOpen: return "cannot_open";
-        case StoreErrorKind::Migration:  return "migration";
-        case StoreErrorKind::Query:      return "query";
-        case StoreErrorKind::Corrupt:    return "corrupt";
-        case StoreErrorKind::Conflict:   return "conflict";
+        case StoreErrorKind::Migration: return "migration";
+        case StoreErrorKind::Query: return "query";
+        case StoreErrorKind::Corrupt: return "corrupt";
+        case StoreErrorKind::Conflict: return "conflict";
     }
     return "unknown";
 }
 
 std::string_view to_string(OperationType type) noexcept {
     switch (type) {
-        case OperationType::Upload:   return "upload";
+        case OperationType::Upload: return "upload";
         case OperationType::Download: return "download";
-        case OperationType::Delete:   return "delete";
-        case OperationType::Rename:   return "rename";
+        case OperationType::Delete: return "delete";
+        case OperationType::Rename: return "rename";
     }
     return "unknown";
 }
 
 std::string_view to_string(OperationState state) noexcept {
     switch (state) {
-        case OperationState::Pending:    return "pending";
+        case OperationState::Pending: return "pending";
         case OperationState::InProgress: return "in_progress";
-        case OperationState::Completed:  return "completed";
-        case OperationState::Retryable:  return "retryable";
-        case OperationState::Failed:     return "failed";
+        case OperationState::Completed: return "completed";
+        case OperationState::Retryable: return "retryable";
+        case OperationState::Failed: return "failed";
     }
     return "unknown";
 }
@@ -270,8 +268,7 @@ LocalStore& LocalStore::operator=(LocalStore&& other) noexcept {
 LocalStore::~LocalStore() { sqlite3_close(handle_); }
 
 Expected<LocalStore, StoreError> LocalStore::open_handle(const std::string& uri,
-                                                          std::filesystem::path path,
-                                                          int flags) {
+                                                         std::filesystem::path path, int flags) {
     sqlite3* handle = nullptr;
     if (sqlite3_open_v2(uri.c_str(), &handle, flags, nullptr) != SQLITE_OK) {
         auto error = sqlite_error(handle, StoreErrorKind::CannotOpen, "cannot open " + uri);
@@ -311,8 +308,8 @@ Expected<LocalStore, StoreError> LocalStore::open_handle(const std::string& uri,
     if (existing > kSchemaVersion) {
         StoreError error{StoreErrorKind::Corrupt,
                          "state database was written by a newer SyncBox (schema " +
-                             std::to_string(existing) + " > " +
-                             std::to_string(kSchemaVersion) + ")"};
+                             std::to_string(existing) + " > " + std::to_string(kSchemaVersion) +
+                             ")"};
         sqlite3_close(handle);
         return syncbox::Unexpected(std::move(error));
     }
@@ -330,13 +327,12 @@ Expected<LocalStore, StoreError> LocalStore::open(const std::filesystem::path& p
     if (path.has_parent_path()) {
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec) {
-            return syncbox::Unexpected(StoreError{
-                StoreErrorKind::CannotOpen,
-                "cannot create " + path.parent_path().string() + ": " + ec.message()});
+            return syncbox::Unexpected(
+                StoreError{StoreErrorKind::CannotOpen,
+                           "cannot create " + path.parent_path().string() + ": " + ec.message()});
         }
     }
-    return open_handle(path.string(), path,
-                       SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+    return open_handle(path.string(), path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
 }
 
 Expected<LocalStore, StoreError> LocalStore::open_in_memory() {
@@ -425,17 +421,17 @@ Expected<void, StoreError> LocalStore::forget_file(std::string_view normalized_p
 }
 
 Expected<void, StoreError> LocalStore::move_file(std::string_view from_normalized,
-                                                  std::string_view to_display,
-                                                  std::string_view to_normalized) {
+                                                 std::string_view to_display,
+                                                 std::string_view to_normalized) {
     // A rename to a different case keeps the same normalized path, which the
     // occupancy check below would otherwise read as a collision with itself.
     if (from_normalized != to_normalized) {
         auto occupant = find_file(to_normalized);
         if (!occupant) return syncbox::Unexpected(occupant.error());
         if (occupant->has_value()) {
-            return syncbox::Unexpected(StoreError{
-                StoreErrorKind::Conflict,
-                "local state already holds a file at " + std::string{to_normalized}});
+            return syncbox::Unexpected(
+                StoreError{StoreErrorKind::Conflict,
+                           "local state already holds a file at " + std::string{to_normalized}});
         }
     }
 
@@ -478,8 +474,7 @@ Expected<std::vector<LocalFile>, StoreError> LocalStore::all_files() const {
 Expected<std::int64_t, StoreError> LocalStore::enqueue(const NewOperation& operation) {
     if (auto existing = find_operation(operation.operation_id); !existing) {
         return syncbox::Unexpected(existing.error());
-    } else if (existing->has_value() &&
-               (*existing)->state != OperationState::Completed) {
+    } else if (existing->has_value() && (*existing)->state != OperationState::Completed) {
         // Already queued. Returning the existing row rather than inserting a
         // second one is what makes enqueue safe to call from a rescan that
         // sees the same unfinished change again.
@@ -531,8 +526,7 @@ Expected<std::optional<Operation>, StoreError> LocalStore::next_operation() cons
                             " FROM pending_operations WHERE state IN ('pending','retryable')"
                             " ORDER BY id LIMIT 1"};
     if (!statement.prepared()) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "next_operation"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "next_operation"));
     }
     const int status = statement.step();
     if (status == SQLITE_ROW) return std::optional<Operation>{read_operation(statement.get())};
@@ -569,8 +563,7 @@ Expected<std::optional<Operation>, StoreError> LocalStore::find_operation(
     Statement statement{handle_, std::string{"SELECT "} + kOperationColumns +
                                      " FROM pending_operations WHERE operation_id = ?"};
     if (!statement.prepared()) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "find_operation"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "find_operation"));
     }
     statement.bind(1, operation_id);
 
@@ -580,19 +573,17 @@ Expected<std::optional<Operation>, StoreError> LocalStore::find_operation(
     return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "find_operation"));
 }
 
-Expected<void, StoreError> LocalStore::set_operation_state(std::int64_t id,
-                                                            OperationState state,
-                                                            std::optional<std::string> error) {
+Expected<void, StoreError> LocalStore::set_operation_state(std::int64_t id, OperationState state,
+                                                           std::optional<std::string> error) {
     // attempts counts starts, not failures: it is incremented on the way
     // into in_progress, so a crash mid-operation still costs an attempt and
     // a wedged operation cannot retry forever.
     const bool starting = state == OperationState::InProgress;
-    Statement statement{
-        handle_,
-        starting ? "UPDATE pending_operations SET state = ?, last_error = ?,"
-                   " attempts = attempts + 1, updated_unix_ms = ? WHERE id = ?"
-                 : "UPDATE pending_operations SET state = ?, last_error = ?,"
-                   " updated_unix_ms = ? WHERE id = ?"};
+    Statement statement{handle_, starting
+                                     ? "UPDATE pending_operations SET state = ?, last_error = ?,"
+                                       " attempts = attempts + 1, updated_unix_ms = ? WHERE id = ?"
+                                     : "UPDATE pending_operations SET state = ?, last_error = ?,"
+                                       " updated_unix_ms = ? WHERE id = ?"};
     if (!statement.prepared()) {
         return syncbox::Unexpected(
             sqlite_error(handle_, StoreErrorKind::Query, "set_operation_state"));
@@ -616,13 +607,11 @@ Expected<int, StoreError> LocalStore::prune_completed(int keep_newest) {
                         " (SELECT id FROM pending_operations WHERE state = 'completed'"
                         "  ORDER BY id DESC LIMIT ?)"};
     if (!statement.prepared()) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "prune_completed"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "prune_completed"));
     }
     statement.bind(1, static_cast<std::int64_t>(keep_newest));
     if (statement.step() != SQLITE_DONE) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "prune_completed"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "prune_completed"));
     }
     return sqlite3_changes(handle_);
 }
@@ -681,16 +670,14 @@ Expected<std::optional<TransferState>, StoreError> LocalStore::find_transfer(
                         "SELECT operation_id, session_id, content_hash, size_bytes, chunk_size,"
                         " chunks_total, chunks_done FROM transfer_state WHERE operation_id = ?"};
     if (!statement.prepared()) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "find_transfer"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "find_transfer"));
     }
     statement.bind(1, operation_id);
 
     const int status = statement.step();
     if (status == SQLITE_DONE) return std::optional<TransferState>{};
     if (status != SQLITE_ROW) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "find_transfer"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "find_transfer"));
     }
 
     TransferState transfer;
@@ -707,13 +694,11 @@ Expected<std::optional<TransferState>, StoreError> LocalStore::find_transfer(
 Expected<void, StoreError> LocalStore::clear_transfer(std::string_view operation_id) {
     Statement statement{handle_, "DELETE FROM transfer_state WHERE operation_id = ?"};
     if (!statement.prepared()) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "clear_transfer"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "clear_transfer"));
     }
     statement.bind(1, operation_id);
     if (statement.step() != SQLITE_DONE) {
-        return syncbox::Unexpected(
-            sqlite_error(handle_, StoreErrorKind::Query, "clear_transfer"));
+        return syncbox::Unexpected(sqlite_error(handle_, StoreErrorKind::Query, "clear_transfer"));
     }
     return {};
 }
@@ -734,7 +719,7 @@ Expected<std::int64_t, StoreError> LocalStore::cursor(std::string_view sync_root
 }
 
 Expected<void, StoreError> LocalStore::set_cursor(std::string_view sync_root_id,
-                                                   std::int64_t cursor) {
+                                                  std::int64_t cursor) {
     Statement statement{handle_,
                         "INSERT INTO sync_cursors (sync_root_id, cursor) VALUES (?,?)"
                         " ON CONFLICT(sync_root_id) DO UPDATE SET"
@@ -752,8 +737,7 @@ Expected<void, StoreError> LocalStore::set_cursor(std::string_view sync_root_id,
 
 // --- client_config --------------------------------------------------------
 
-Expected<void, StoreError> LocalStore::set_config(std::string_view key,
-                                                   std::string_view value) {
+Expected<void, StoreError> LocalStore::set_config(std::string_view key, std::string_view value) {
     Statement statement{handle_,
                         "INSERT INTO client_config (key, value) VALUES (?,?)"
                         " ON CONFLICT(key) DO UPDATE SET value = excluded.value"};

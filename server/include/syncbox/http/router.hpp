@@ -74,7 +74,7 @@ public:
 
 private:
     struct Segment {
-        std::string text;      ///< Literal text, or the parameter name.
+        std::string text;  ///< Literal text, or the parameter name.
         bool is_parameter{false};
     };
 

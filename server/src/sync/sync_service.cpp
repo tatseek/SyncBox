@@ -15,10 +15,10 @@ namespace {
 
 SyncFailure from_db(const db::DbError& error) {
     switch (error.kind) {
-        case db::DbErrorKind::Conflict:  return SyncFailure::StalePath;
-        case db::DbErrorKind::NotFound:  return SyncFailure::NoSuchFile;
+        case db::DbErrorKind::Conflict: return SyncFailure::StalePath;
+        case db::DbErrorKind::NotFound: return SyncFailure::NoSuchFile;
         case db::DbErrorKind::Integrity: return SyncFailure::InvalidPath;
-        default:                         return SyncFailure::Internal;
+        default: return SyncFailure::Internal;
     }
 }
 
@@ -27,14 +27,14 @@ SyncFailure from_db(const db::DbError& error) {
 std::string_view to_string(SyncFailure failure) {
     switch (failure) {
         case SyncFailure::NoSuchSyncRoot: return "no_such_sync_root";
-        case SyncFailure::NoSuchFile:     return "no_such_file";
-        case SyncFailure::InvalidPath:    return "invalid_path";
-        case SyncFailure::InvalidCursor:  return "invalid_cursor";
-        case SyncFailure::StalePath:      return "stale_path";
-        case SyncFailure::PathConflict:   return "path_conflict";
-        case SyncFailure::NoSuchVersion:  return "no_such_version";
+        case SyncFailure::NoSuchFile: return "no_such_file";
+        case SyncFailure::InvalidPath: return "invalid_path";
+        case SyncFailure::InvalidCursor: return "invalid_cursor";
+        case SyncFailure::StalePath: return "stale_path";
+        case SyncFailure::PathConflict: return "path_conflict";
+        case SyncFailure::NoSuchVersion: return "no_such_version";
         case SyncFailure::AlreadyCurrent: return "already_current";
-        case SyncFailure::Internal:       return "internal";
+        case SyncFailure::Internal: return "internal";
     }
     return "internal";
 }
@@ -47,7 +47,7 @@ struct SyncService::Impl {
     /// Loads a sync root the caller owns. "Not yours" and "does not exist"
     /// give the same answer, so root ids cannot be probed.
     Expected<models::SyncRoot, SyncFailure> owned_root(pqxx::work& tx, std::string_view user_id,
-                                                        std::string_view sync_root_id) const {
+                                                       std::string_view sync_root_id) const {
         auto root = db::sync_roots::find_by_id(tx, sync_root_id);
         if (!root) return Unexpected<SyncFailure>{from_db(root.error())};
         if (!*root || (*root)->user_id != user_id) {
@@ -79,9 +79,9 @@ SyncService::SyncService(std::shared_ptr<db::ConnectionPool> pool)
 SyncService::~SyncService() = default;
 
 Expected<ChangePage, SyncFailure> SyncService::changes_since(std::string_view user_id,
-                                                              std::string_view device_id,
-                                                              std::string_view sync_root_id,
-                                                              std::int64_t cursor, int limit) {
+                                                             std::string_view device_id,
+                                                             std::string_view sync_root_id,
+                                                             std::int64_t cursor, int limit) {
     if (cursor < 0) return Unexpected<SyncFailure>{SyncFailure::InvalidCursor};
 
     const int bounded = std::clamp(limit <= 0 ? kDefaultChangeLimit : limit, 1, kMaxChangeLimit);
@@ -117,9 +117,9 @@ Expected<ChangePage, SyncFailure> SyncService::changes_since(std::string_view us
 }
 
 Expected<std::int64_t, SyncFailure> SyncService::acknowledge(std::string_view user_id,
-                                                              std::string_view device_id,
-                                                              std::string_view sync_root_id,
-                                                              std::int64_t cursor) {
+                                                             std::string_view device_id,
+                                                             std::string_view sync_root_id,
+                                                             std::int64_t cursor) {
     if (cursor < 0) return Unexpected<SyncFailure>{SyncFailure::InvalidCursor};
 
     auto lease = impl_->pool->acquire();
@@ -226,7 +226,7 @@ Expected<SyncService::CommitResult, SyncFailure> SyncService::rename(
 }
 
 Expected<SyncService::CommitResult, SyncFailure> SyncService::remove(std::string_view user_id,
-                                                                      std::string_view file_id) {
+                                                                     std::string_view file_id) {
     CommitResult result;
     SyncFailure failure = SyncFailure::Internal;
     bool mapped = false;
@@ -306,7 +306,7 @@ Expected<std::vector<models::FileRecord>, SyncFailure> SyncService::list_files(
 }
 
 Expected<models::FileRecord, SyncFailure> SyncService::find_file(std::string_view user_id,
-                                                                  std::string_view file_id) {
+                                                                 std::string_view file_id) {
     auto lease = impl_->pool->acquire();
     if (!lease) return Unexpected<SyncFailure>{SyncFailure::Internal};
     pqxx::work tx{**lease};

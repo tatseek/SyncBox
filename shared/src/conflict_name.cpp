@@ -20,16 +20,12 @@ bool is_forbidden(char c) {
     return forbidden.find(c) != std::string_view::npos;
 }
 
-bool is_space(char c) {
-    return std::isspace(static_cast<unsigned char>(c)) != 0;
-}
+bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 
 /// A control character that is not whitespace. Tab and newline are handled
 /// as whitespace instead, so they collapse to a space rather than vanishing
 /// and running two words together.
-bool is_control(char c) {
-    return static_cast<unsigned char>(c) < 0x20 && !is_space(c);
-}
+bool is_control(char c) { return static_cast<unsigned char>(c) < 0x20 && !is_space(c); }
 
 }  // namespace
 
@@ -90,7 +86,8 @@ Expected<RelativePath, PathError> make_conflict_path(const RelativePath& origina
 
     // Eight hex characters: enough that two different edits from one device
     // do not collide in practice, short enough to stay readable.
-    std::string discriminator{content_hash.substr(0, std::min<std::size_t>(8, content_hash.size()))};
+    std::string discriminator{
+        content_hash.substr(0, std::min<std::size_t>(8, content_hash.size()))};
     if (discriminator.empty()) discriminator = "00000000";
 
     const std::string& display = original.display();
@@ -100,8 +97,7 @@ Expected<RelativePath, PathError> make_conflict_path(const RelativePath& origina
     const auto slash = display.find_last_of('/');
     const std::string directory =
         slash == std::string::npos ? std::string{} : display.substr(0, slash + 1);
-    const std::string filename =
-        slash == std::string::npos ? display : display.substr(slash + 1);
+    const std::string filename = slash == std::string::npos ? display : display.substr(slash + 1);
 
     // The extension is the last dot that is not the first character, so a
     // dotfile like ".gitignore" keeps its name intact rather than being read

@@ -1,11 +1,11 @@
 #include "syncbox/auth/password.hpp"
 
+#include <argon2.h>
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-#include <argon2.h>
 #include <openssl/rand.h>
 
 namespace syncbox::auth {
@@ -28,9 +28,9 @@ bool read_parameters(std::string_view encoded, std::uint32_t& memory_kib, std::u
 
 std::string_view to_string(PasswordError error) {
     switch (error) {
-        case PasswordError::TooShort:          return "too_short";
-        case PasswordError::TooLong:           return "too_long";
-        case PasswordError::HashingFailed:     return "hashing_failed";
+        case PasswordError::TooShort: return "too_short";
+        case PasswordError::TooLong: return "too_long";
+        case PasswordError::HashingFailed: return "hashing_failed";
         case PasswordError::InvalidHashFormat: return "invalid_hash_format";
     }
     return "hashing_failed";
@@ -58,10 +58,10 @@ Expected<std::string, PasswordError> hash_password(std::string_view password,
 
     std::vector<char> encoded(encoded_length + 1, '\0');
 
-    const int rc = argon2id_hash_encoded(
-        policy.time_cost, policy.memory_cost_kib, policy.parallelism, password.data(),
-        password.size(), salt.data(), salt.size(), policy.hash_length, encoded.data(),
-        encoded.size());
+    const int rc =
+        argon2id_hash_encoded(policy.time_cost, policy.memory_cost_kib, policy.parallelism,
+                              password.data(), password.size(), salt.data(), salt.size(),
+                              policy.hash_length, encoded.data(), encoded.size());
 
     // The password is gone from our buffers; the salt is not secret, but
     // clearing it costs nothing and keeps the habit.

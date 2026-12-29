@@ -9,7 +9,7 @@ std::string_view describe(ChunkReadError error) noexcept {
     switch (error) {
         case ChunkReadError::OpenFailed: return "the file could not be opened";
         case ChunkReadError::SeekFailed: return "the file could not be positioned";
-        case ChunkReadError::ShortRead:  return "the file is shorter than expected; it changed";
+        case ChunkReadError::ShortRead: return "the file is shorter than expected; it changed";
         case ChunkReadError::ReadFailed: return "reading the file failed";
     }
     return "reading the file failed";
@@ -40,8 +40,8 @@ ChunkSpec ChunkPlan::at(int index) const {
 
     spec.index = index;
     spec.offset = static_cast<std::uint64_t>(index) * chunk_size;
-    spec.size = static_cast<std::uint32_t>(
-        std::min<std::uint64_t>(chunk_size, total_size - spec.offset));
+    spec.size =
+        static_cast<std::uint32_t>(std::min<std::uint64_t>(chunk_size, total_size - spec.offset));
     return spec;
 }
 

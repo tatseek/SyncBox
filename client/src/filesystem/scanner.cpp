@@ -19,13 +19,10 @@ namespace fs = std::filesystem;
 /// than a raw duration cast.
 [[nodiscard]] std::int64_t to_unix_nanoseconds(fs::file_time_type stamp) {
     const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(stamp);
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-               sys.time_since_epoch())
-        .count();
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(sys.time_since_epoch()).count();
 }
 
-[[nodiscard]] bool is_ignored(const std::string& name,
-                              const std::vector<std::string>& ignored) {
+[[nodiscard]] bool is_ignored(const std::string& name, const std::vector<std::string>& ignored) {
     return std::find(ignored.begin(), ignored.end(), name) != ignored.end();
 }
 
@@ -33,10 +30,8 @@ namespace fs = std::filesystem;
 
 std::string_view to_string(EntryType type) noexcept {
     switch (type) {
-        case EntryType::File:
-            return "file";
-        case EntryType::Directory:
-            return "directory";
+        case EntryType::File: return "file";
+        case EntryType::Directory: return "directory";
     }
     return "unknown";
 }
@@ -64,18 +59,18 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
     // skip_permission_denied keeps the walk alive across unreadable
     // directories; each is still surfaced through the error_code below.
     auto iterator = fs::recursive_directory_iterator{};
-    iterator = fs::recursive_directory_iterator(
-        root, fs::directory_options::skip_permission_denied, ec);
+    iterator =
+        fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
     if (ec) {
-        result.issues.push_back({root.generic_string(),
-                                 "could not open sync root: " + ec.message()});
+        result.issues.push_back(
+            {root.generic_string(), "could not open sync root: " + ec.message()});
         return result;
     }
 
     for (auto it = iterator; it != fs::recursive_directory_iterator{}; it.increment(ec)) {
         if (ec) {
-            result.issues.push_back({root.generic_string(),
-                                     "directory iteration failed: " + ec.message()});
+            result.issues.push_back(
+                {root.generic_string(), "directory iteration failed: " + ec.message()});
             ec.clear();
             break;
         }
@@ -97,8 +92,7 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
         // is seen as a link rather than as its target (spec section 11.3).
         const fs::file_status status = fs::symlink_status(absolute, ec);
         if (ec) {
-            result.issues.push_back(
-                {absolute.generic_string(), "could not stat: " + ec.message()});
+            result.issues.push_back({absolute.generic_string(), "could not stat: " + ec.message()});
             ec.clear();
             ++result.stats.skipped;
             continue;
@@ -114,8 +108,7 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
 
         const bool is_dir = fs::is_directory(status);
         if (!is_dir && !fs::is_regular_file(status)) {
-            result.issues.push_back({absolute.generic_string(),
-                                     "not a regular file or directory"});
+            result.issues.push_back({absolute.generic_string(), "not a regular file or directory"});
             ++result.stats.skipped;
             continue;
         }
@@ -126,8 +119,7 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
                 it.disable_recursion_pending();
             }
             result.issues.push_back(
-                {absolute.generic_string(),
-                 std::string{models::describe(relative.error())}});
+                {absolute.generic_string(), std::string{models::describe(relative.error())}});
             ++result.stats.skipped;
             continue;
         }
@@ -139,15 +131,13 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
             seen_normalized.try_emplace(relative->normalized(), relative->display());
         if (!inserted) {
             result.issues.push_back(
-                {relative->display(),
-                 "path differs only by case from '" + existing->second +
-                     "'; both cannot exist on a case-insensitive filesystem"});
+                {relative->display(), "path differs only by case from '" + existing->second +
+                                          "'; both cannot exist on a case-insensitive filesystem"});
             ++result.stats.skipped;
             continue;
         }
 
-        ScanEntry entry{.path = *relative,
-                        .type = is_dir ? EntryType::Directory : EntryType::File};
+        ScanEntry entry{.path = *relative, .type = is_dir ? EntryType::Directory : EntryType::File};
 
         if (options.read_identities) {
             entry.identity = read_file_identity(absolute);
@@ -156,8 +146,8 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
         const auto modified = fs::last_write_time(absolute, ec);
         if (ec) {
             // A missing timestamp is not fatal; record it and keep the entry.
-            result.issues.push_back({relative->display(),
-                                     "could not read modification time: " + ec.message()});
+            result.issues.push_back(
+                {relative->display(), "could not read modification time: " + ec.message()});
             ec.clear();
         } else {
             entry.modified_unix_ns = to_unix_nanoseconds(modified);
@@ -188,8 +178,7 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
                     // currently locked by another process.
                     result.issues.push_back(
                         {relative->display(),
-                         "could not hash: " +
-                             std::string{utilities::describe(digest.error())}});
+                         "could not hash: " + std::string{utilities::describe(digest.error())}});
                 }
             }
             ++result.stats.files;

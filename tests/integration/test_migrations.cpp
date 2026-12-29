@@ -1,6 +1,6 @@
-#include "db_fixture.hpp"
-
 #include <fstream>
+
+#include "db_fixture.hpp"
 
 using syncbox::db::Migrator;
 using syncbox::testing::DatabaseTest;
@@ -14,9 +14,9 @@ TEST_F(DatabaseTest, SchemaIsCreated) {
     // Every table the schema document promises. Checked by name rather than
     // by count, so a missing table is named in the failure instead of
     // reported as "expected 11, got 10".
-    for (const char* table : {"users", "devices", "refresh_tokens", "sync_roots", "blobs",
-                              "files", "file_versions", "upload_sessions", "upload_chunks",
-                              "change_events", "device_cursors", "schema_migrations"}) {
+    for (const char* table : {"users", "devices", "refresh_tokens", "sync_roots", "blobs", "files",
+                              "file_versions", "upload_sessions", "upload_chunks", "change_events",
+                              "device_cursors", "schema_migrations"}) {
         const auto row = transaction.exec(
             "SELECT count(*) FROM information_schema.tables "
             "WHERE table_schema = 'public' AND table_name = $1",

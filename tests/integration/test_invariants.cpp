@@ -5,13 +5,12 @@
 /// one guards a decision from ADR-005 through ADR-009. They are the reason
 /// M3 is not finished when the tables exist.
 
-#include "db_fixture.hpp"
-
 #include <atomic>
 #include <chrono>
 #include <set>
 #include <thread>
 
+#include "db_fixture.hpp"
 #include "syncbox/db/repositories.hpp"
 #include "syncbox/models/uuid.hpp"
 
@@ -54,8 +53,8 @@ Fixture seed(db::ConnectionPool& pool, const std::string& email = "owner@example
 void add_version(db::ConnectionPool& pool, const Fixture& fixture, const std::string& file_id,
                  const std::string& content_hash, std::optional<std::string> base = std::nullopt) {
     auto committed = db::with_transaction(pool, [&](pqxx::work& tx) -> db::DbResult<void> {
-        auto created = db::blobs::ensure(tx, fixture.user_id, content_hash, 1024,
-                                         "blob/" + content_hash);
+        auto created =
+            db::blobs::ensure(tx, fixture.user_id, content_hash, 1024, "blob/" + content_hash);
         if (!created) return syncbox::Unexpected<db::DbError>{created.error()};
 
         auto version = db::file_versions::create(tx, file_id, fixture.user_id, content_hash, 1024,
@@ -85,8 +84,8 @@ TEST_F(DatabaseTest, Invariant1_ConcurrentCommitsNeverLeaveAGapForAReader) {
     std::string file_id;
     {
         auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-            auto file = db::files::create(tx, fixture.sync_root_id, "notes.txt",
-                                          models::EntryType::File);
+            auto file =
+                db::files::create(tx, fixture.sync_root_id, "notes.txt", models::EntryType::File);
             if (!file) return syncbox::Unexpected<db::DbError>{file.error()};
             file_id = file->id;
             return {};
@@ -224,9 +223,9 @@ TEST_F(DatabaseTest, Invariant2_RefcountEqualsTheNumberOfReferencingVersions) {
     ASSERT_TRUE(blob->has_value());
     EXPECT_EQ((*blob)->refcount, 2);
 
-    const auto versions = tx.exec(
-        "SELECT count(*) FROM file_versions WHERE user_id = $1 AND content_hash = $2",
-        pqxx::params{fixture.user_id, hash});
+    const auto versions =
+        tx.exec("SELECT count(*) FROM file_versions WHERE user_id = $1 AND content_hash = $2",
+                pqxx::params{fixture.user_id, hash});
     EXPECT_EQ(versions.one_row()[0].as<std::int64_t>(), (*blob)->refcount);
 }
 
@@ -262,8 +261,8 @@ TEST_F(DatabaseTest, Invariant2c_ReachingZeroStampsZeroSince) {
     std::string file_id;
     {
         auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-            auto file = db::files::create(tx, fixture.sync_root_id, "c.txt",
-                                          models::EntryType::File);
+            auto file =
+                db::files::create(tx, fixture.sync_root_id, "c.txt", models::EntryType::File);
             if (!file) return syncbox::Unexpected<db::DbError>{file.error()};
             file_id = file->id;
             return {};
@@ -282,9 +281,9 @@ TEST_F(DatabaseTest, Invariant2c_ReachingZeroStampsZeroSince) {
 
     auto lease = pool_->acquire();
     pqxx::work tx{**lease};
-    const auto row = tx.exec(
-        "SELECT zero_since IS NOT NULL FROM blobs WHERE user_id = $1 AND content_hash = $2",
-        pqxx::params{fixture.user_id, hash});
+    const auto row =
+        tx.exec("SELECT zero_since IS NOT NULL FROM blobs WHERE user_id = $1 AND content_hash = $2",
+                pqxx::params{fixture.user_id, hash});
     EXPECT_TRUE(row.one_row()[0].as<bool>()) << "the collector has no grace period to wait out";
 }
 
@@ -372,8 +371,8 @@ TEST_F(DatabaseTest, Invariant3b_StaleGenerationIsRefused) {
     std::string file_id;
     {
         auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-            auto file = db::files::create(tx, fixture.sync_root_id, "doc.txt",
-                                          models::EntryType::File);
+            auto file =
+                db::files::create(tx, fixture.sync_root_id, "doc.txt", models::EntryType::File);
             if (!file) return syncbox::Unexpected<db::DbError>{file.error()};
             file_id = file->id;
             return {};
@@ -408,8 +407,8 @@ TEST_F(DatabaseTest, Invariant4_DeletedAndRecreatedAtTheSamePathCoexist) {
 
     std::string original_id;
     auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-        auto file = db::files::create(tx, fixture.sync_root_id, "reused.txt",
-                                      models::EntryType::File);
+        auto file =
+            db::files::create(tx, fixture.sync_root_id, "reused.txt", models::EntryType::File);
         if (!file) return syncbox::Unexpected<db::DbError>{file.error()};
         original_id = file->id;
 
@@ -418,8 +417,8 @@ TEST_F(DatabaseTest, Invariant4_DeletedAndRecreatedAtTheSamePathCoexist) {
 
         // The partial unique index is what allows this: a tombstone must not
         // block the path forever.
-        auto recreated = db::files::create(tx, fixture.sync_root_id, "reused.txt",
-                                           models::EntryType::File);
+        auto recreated =
+            db::files::create(tx, fixture.sync_root_id, "reused.txt", models::EntryType::File);
         if (!recreated) return syncbox::Unexpected<db::DbError>{recreated.error()};
         EXPECT_NE(recreated->id, original_id);
         return {};
@@ -441,11 +440,11 @@ TEST_F(DatabaseTest, Invariant4b_TwoActiveFilesCannotShareAPath) {
     const Fixture fixture = seed(*pool_);
 
     auto result = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-        auto first = db::files::create(tx, fixture.sync_root_id, "dup.txt",
-                                       models::EntryType::File);
+        auto first =
+            db::files::create(tx, fixture.sync_root_id, "dup.txt", models::EntryType::File);
         if (!first) return syncbox::Unexpected<db::DbError>{first.error()};
-        auto second = db::files::create(tx, fixture.sync_root_id, "dup.txt",
-                                        models::EntryType::File);
+        auto second =
+            db::files::create(tx, fixture.sync_root_id, "dup.txt", models::EntryType::File);
         if (!second) return syncbox::Unexpected<db::DbError>{second.error()};
         return {};
     });
@@ -460,11 +459,11 @@ TEST_F(DatabaseTest, Invariant4c_PathsCollideCaseInsensitively) {
     const Fixture fixture = seed(*pool_);
 
     auto result = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-        auto first = db::files::create(tx, fixture.sync_root_id, "Report.txt",
-                                       models::EntryType::File);
+        auto first =
+            db::files::create(tx, fixture.sync_root_id, "Report.txt", models::EntryType::File);
         if (!first) return syncbox::Unexpected<db::DbError>{first.error()};
-        auto second = db::files::create(tx, fixture.sync_root_id, "report.TXT",
-                                        models::EntryType::File);
+        auto second =
+            db::files::create(tx, fixture.sync_root_id, "report.TXT", models::EntryType::File);
         if (!second) return syncbox::Unexpected<db::DbError>{second.error()};
         return {};
     });
@@ -481,8 +480,8 @@ TEST_F(DatabaseTest, Invariant5_DirectoriesCannotBeVersioned) {
     std::string directory_id;
     {
         auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-            auto directory = db::files::create(tx, fixture.sync_root_id, "src",
-                                               models::EntryType::Directory);
+            auto directory =
+                db::files::create(tx, fixture.sync_root_id, "src", models::EntryType::Directory);
             if (!directory) return syncbox::Unexpected<db::DbError>{directory.error()};
             EXPECT_FALSE(directory->current_version_id.has_value());
             directory_id = directory->id;
@@ -495,9 +494,9 @@ TEST_F(DatabaseTest, Invariant5_DirectoriesCannotBeVersioned) {
         auto created = db::blobs::ensure(tx, fixture.user_id, std::string(64, 'f'), 1, "blob/f");
         if (!created) return syncbox::Unexpected<db::DbError>{created.error()};
 
-        auto version = db::file_versions::create(tx, directory_id, fixture.user_id,
-                                                 std::string(64, 'f'), 1, fixture.device_id,
-                                                 std::nullopt);
+        auto version =
+            db::file_versions::create(tx, directory_id, fixture.user_id, std::string(64, 'f'), 1,
+                                      fixture.device_id, std::nullopt);
         if (!version) return syncbox::Unexpected<db::DbError>{version.error()};
         return {};
     });
@@ -518,8 +517,8 @@ TEST_F(DatabaseTest, Invariant7_CaseOnlyRenameChangesDisplayNotIdentity) {
     std::string file_id;
     {
         auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-            auto file = db::files::create(tx, fixture.sync_root_id, "readme.md",
-                                          models::EntryType::File);
+            auto file =
+                db::files::create(tx, fixture.sync_root_id, "readme.md", models::EntryType::File);
             if (!file) return syncbox::Unexpected<db::DbError>{file.error()};
             file_id = file->id;
             return {};
@@ -597,8 +596,8 @@ TEST_F(DatabaseTest, StaleContentBaseIsRefused) {
     std::string file_id;
     {
         auto committed = db::with_transaction(*pool_, [&](pqxx::work& tx) -> db::DbResult<void> {
-            auto file = db::files::create(tx, fixture.sync_root_id, "shared.txt",
-                                          models::EntryType::File);
+            auto file =
+                db::files::create(tx, fixture.sync_root_id, "shared.txt", models::EntryType::File);
             if (!file) return syncbox::Unexpected<db::DbError>{file.error()};
             file_id = file->id;
             return {};
@@ -613,9 +612,8 @@ TEST_F(DatabaseTest, StaleContentBaseIsRefused) {
         auto created = db::blobs::ensure(tx, fixture.user_id, std::string(64, '2'), 1, "blob/2");
         if (!created) return syncbox::Unexpected<db::DbError>{created.error()};
 
-        auto version = db::file_versions::create(tx, file_id, fixture.user_id,
-                                                 std::string(64, '2'), 1, fixture.device_id,
-                                                 std::nullopt);
+        auto version = db::file_versions::create(tx, file_id, fixture.user_id, std::string(64, '2'),
+                                                 1, fixture.device_id, std::nullopt);
         if (!version) return syncbox::Unexpected<db::DbError>{version.error()};
         return {};
     });

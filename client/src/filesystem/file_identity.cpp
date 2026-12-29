@@ -31,9 +31,8 @@ std::optional<FileIdentity> read_file_identity(const std::filesystem::path& path
     // symlink, so the identity describes the link rather than its target
     // (spec section 11.3: do not follow symlinks by default).
     const HANDLE handle = ::CreateFileW(
-        path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 
     if (handle == INVALID_HANDLE_VALUE) {
         return std::nullopt;

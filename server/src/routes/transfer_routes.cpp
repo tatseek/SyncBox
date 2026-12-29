@@ -30,10 +30,8 @@ http::Problem to_problem(TransferFailure failure) {
             return http::unprocessable("content_hash must be 64 lowercase hex characters");
         case TransferFailure::TooLarge:
             return http::payload_too_large("the file exceeds the maximum upload size");
-        case TransferFailure::NoSuchSyncRoot:
-            return http::not_found("no such sync root");
-        case TransferFailure::NoSuchSession:
-            return http::not_found("no such upload session");
+        case TransferFailure::NoSuchSyncRoot: return http::not_found("no such sync root");
+        case TransferFailure::NoSuchSession: return http::not_found("no such upload session");
         case TransferFailure::SessionNotOpen:
             return http::conflict("this upload session is no longer accepting changes");
         case TransferFailure::SessionExpired:
@@ -55,8 +53,7 @@ http::Problem to_problem(TransferFailure failure) {
         case TransferFailure::PathConflict:
             return http::conflict("something else already occupies that path");
         case TransferFailure::Storage:
-        case TransferFailure::Internal:
-            return http::internal_error();
+        case TransferFailure::Internal: return http::internal_error();
     }
     return http::internal_error();
 }
@@ -151,9 +148,8 @@ void register_transfer_routes(http::Router& router, std::shared_ptr<auth::AuthSe
         create.content_hash = require_string(body, "content_hash", 64);
 
         if (!body.contains("size_bytes") || !body["size_bytes"].is_number_unsigned()) {
-            throw http::HttpError{http::unprocessable(
-                "size_bytes must be a non-negative integer",
-                nlohmann::json{{"field", "size_bytes"}})};
+            throw http::HttpError{http::unprocessable("size_bytes must be a non-negative integer",
+                                                      nlohmann::json{{"field", "size_bytes"}})};
         }
         create.size_bytes = body["size_bytes"].get<std::uint64_t>();
 
@@ -170,9 +166,9 @@ void register_transfer_routes(http::Router& router, std::shared_ptr<auth::AuthSe
         if (policy == "create_copy") {
             create.on_conflict = transfer::ConflictPolicy::CreateCopy;
         } else if (policy != "fail") {
-            throw http::HttpError{http::unprocessable(
-                "on_conflict must be \"fail\" or \"create_copy\"",
-                nlohmann::json{{"field", "on_conflict"}})};
+            throw http::HttpError{
+                http::unprocessable("on_conflict must be \"fail\" or \"create_copy\"",
+                                    nlohmann::json{{"field", "on_conflict"}})};
         }
 
         auto result = uploads->create(create);
@@ -195,31 +191,30 @@ void register_transfer_routes(http::Router& router, std::shared_ptr<auth::AuthSe
     });
 
     // --- one chunk ----------------------------------------------------------
-    router.put("/api/v1/uploads/{sessionId}/chunks/{index}",
-               [auth, uploads](const http::Request& request) {
-                   const auto principal = require_auth(*auth, request);
-                   const std::string session_id = require_session_id(request);
+    router.put("/api/v1/uploads/{sessionId}/chunks/{index}", [auth, uploads](
+                                                                 const http::Request& request) {
+        const auto principal = require_auth(*auth, request);
+        const std::string session_id = require_session_id(request);
 
-                   const auto index = parse_index(request.param("index").value_or(""));
-                   if (!index) {
-                       throw http::HttpError{http::not_found("that is not a chunk index")};
-                   }
+        const auto index = parse_index(request.param("index").value_or(""));
+        if (!index) {
+            throw http::HttpError{http::not_found("that is not a chunk index")};
+        }
 
-                   auto declared = header_value(request, "Content-SHA256");
-                   if (declared && !storage::is_sha256_hex(*declared)) {
-                       throw http::HttpError{http::unprocessable(
-                           "Content-SHA256 must be 64 lowercase hex characters")};
-                   }
+        auto declared = header_value(request, "Content-SHA256");
+        if (declared && !storage::is_sha256_hex(*declared)) {
+            throw http::HttpError{
+                http::unprocessable("Content-SHA256 must be 64 lowercase hex characters")};
+        }
 
-                   const std::span<const std::byte> bytes{
-                       reinterpret_cast<const std::byte*>(request.body.data()),
-                       request.body.size()};
+        const std::span<const std::byte> bytes{
+            reinterpret_cast<const std::byte*>(request.body.data()), request.body.size()};
 
-                   auto result = uploads->put_chunk(principal.user_id, session_id, *index, bytes,
-                                                    std::move(declared));
-                   if (!result) fail(result.error());
-                   return http::Response::json(200, progress_json(*result));
-               });
+        auto result =
+            uploads->put_chunk(principal.user_id, session_id, *index, bytes, std::move(declared));
+        if (!result) fail(result.error());
+        return http::Response::json(200, progress_json(*result));
+    });
 
     // --- complete -----------------------------------------------------------
     router.post("/api/v1/uploads/{sessionId}/complete",

@@ -66,13 +66,13 @@ struct Response {
 
 /// Why a request never produced a response.
 enum class TransportErrorKind : std::uint8_t {
-    Resolve,      ///< The host name did not resolve.
-    Connect,      ///< No connection could be established.
-    Timeout,      ///< Exceeded connect_timeout or request_timeout.
-    Protocol,     ///< The peer's bytes were not valid HTTP.
-    TooLarge,     ///< The response exceeded max_response_bytes.
-    Io,           ///< The connection failed mid-exchange.
-    Configuration ///< The request or config could not be used at all.
+    Resolve,       ///< The host name did not resolve.
+    Connect,       ///< No connection could be established.
+    Timeout,       ///< Exceeded connect_timeout or request_timeout.
+    Protocol,      ///< The peer's bytes were not valid HTTP.
+    TooLarge,      ///< The response exceeded max_response_bytes.
+    Io,            ///< The connection failed mid-exchange.
+    Configuration  ///< The request or config could not be used at all.
 };
 
 std::string_view to_string(TransportErrorKind kind);
@@ -128,11 +128,11 @@ struct ClientConfig {
 
 /// Counters for diagnostics and tests.
 struct ClientStats {
-    std::uint64_t requests{0};     ///< Logical requests issued.
-    std::uint64_t attempts{0};     ///< Including retries.
+    std::uint64_t requests{0};  ///< Logical requests issued.
+    std::uint64_t attempts{0};  ///< Including retries.
     std::uint64_t retries{0};
-    std::uint64_t connects{0};     ///< New TCP connections opened.
-    std::uint64_t reused{0};       ///< Requests served on an existing connection.
+    std::uint64_t connects{0};  ///< New TCP connections opened.
+    std::uint64_t reused{0};    ///< Requests served on an existing connection.
 };
 
 /// One client per server, reused across requests.

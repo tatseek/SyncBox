@@ -8,24 +8,24 @@ namespace syncbox::http {
 
 std::string_view to_string(Method method) {
     switch (method) {
-        case Method::Get:     return "GET";
-        case Method::Post:    return "POST";
-        case Method::Put:     return "PUT";
-        case Method::Patch:   return "PATCH";
-        case Method::Delete:  return "DELETE";
-        case Method::Head:    return "HEAD";
+        case Method::Get: return "GET";
+        case Method::Post: return "POST";
+        case Method::Put: return "PUT";
+        case Method::Patch: return "PATCH";
+        case Method::Delete: return "DELETE";
+        case Method::Head: return "HEAD";
         case Method::Options: return "OPTIONS";
     }
     return "GET";
 }
 
 std::optional<Method> method_from_string(std::string_view name) {
-    if (name == "GET")     return Method::Get;
-    if (name == "POST")    return Method::Post;
-    if (name == "PUT")     return Method::Put;
-    if (name == "PATCH")   return Method::Patch;
-    if (name == "DELETE")  return Method::Delete;
-    if (name == "HEAD")    return Method::Head;
+    if (name == "GET") return Method::Get;
+    if (name == "POST") return Method::Post;
+    if (name == "PUT") return Method::Put;
+    if (name == "PATCH") return Method::Patch;
+    if (name == "DELETE") return Method::Delete;
+    if (name == "HEAD") return Method::Head;
     if (name == "OPTIONS") return Method::Options;
     return std::nullopt;
 }
@@ -122,7 +122,7 @@ std::string_view reason_phrase(int status) {
         case 500: return "Internal Server Error";
         case 501: return "Not Implemented";
         case 503: return "Service Unavailable";
-        default:  return "Unknown";
+        default: return "Unknown";
     }
 }
 

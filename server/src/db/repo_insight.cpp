@@ -118,19 +118,18 @@ DbResult<models::SyncError> report(pqxx::work& tx, const Report& report) {
 }
 
 DbResult<std::vector<models::SyncError>> list_for_user(pqxx::work& tx, std::string_view user_id,
-                                                        bool include_resolved, int limit) {
+                                                       bool include_resolved, int limit) {
     if (!is_uuid(user_id)) return std::vector<models::SyncError>{};
     try {
-        const auto result = tx.exec(
-            "SELECT " + std::string{kErrorColumns} +
-                " FROM sync_errors "
-                " WHERE user_id = $1 AND ($2 OR resolved_at IS NULL) "
-                // Open errors first whatever their age: a resolved row is
-                // history, and history must not push a live problem off
-                // the first page.
-                " ORDER BY (resolved_at IS NULL) DESC, last_seen_at DESC "
-                " LIMIT $3",
-            pqxx::params{std::string{user_id}, include_resolved, limit});
+        const auto result = tx.exec("SELECT " + std::string{kErrorColumns} +
+                                        " FROM sync_errors "
+                                        " WHERE user_id = $1 AND ($2 OR resolved_at IS NULL) "
+                                        // Open errors first whatever their age: a resolved row is
+                                        // history, and history must not push a live problem off
+                                        // the first page.
+                                        " ORDER BY (resolved_at IS NULL) DESC, last_seen_at DESC "
+                                        " LIMIT $3",
+                                    pqxx::params{std::string{user_id}, include_resolved, limit});
 
         std::vector<models::SyncError> errors;
         errors.reserve(result.size());
@@ -267,8 +266,8 @@ DbResult<ActivityPage> activity(pqxx::work& tx, std::string_view user_id,
     if (!is_uuid(user_id)) return ActivityPage{};
     if (sync_root_id && !is_uuid(*sync_root_id)) return ActivityPage{};
 
-    const int bounded = std::clamp(limit <= 0 ? kDefaultActivityLimit : limit, 1,
-                                   kMaxActivityLimit);
+    const int bounded =
+        std::clamp(limit <= 0 ? kDefaultActivityLimit : limit, 1, kMaxActivityLimit);
     try {
         pqxx::params params;
         params.append(std::string{user_id});
@@ -323,9 +322,8 @@ DbResult<ActivityPage> activity(pqxx::work& tx, std::string_view user_id,
             entry.event.event_seq = row[1].as<std::int64_t>();
             entry.event.file_id = row[2].as<std::string>();
             entry.event.version_id = optional_text(row[3]);
-            entry.event.event_type =
-                models::change_event_type_from_string(row[4].as<std::string>())
-                    .value_or(models::ChangeEventType::Update);
+            entry.event.event_type = models::change_event_type_from_string(row[4].as<std::string>())
+                                         .value_or(models::ChangeEventType::Update);
             entry.event.path = row[5].as<std::string>();
             entry.event.old_path = optional_text(row[6]);
             entry.event.created_at = row[7].as<models::UnixSeconds>();

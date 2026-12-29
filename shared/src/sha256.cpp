@@ -1,12 +1,12 @@
 #include "syncbox/utilities/sha256.hpp"
 
-#include <openssl/evp.h>
-
 #include <array>
 #include <cstdio>
 #include <fstream>
 #include <system_error>
 #include <vector>
+
+#include <openssl/evp.h>
 
 namespace syncbox::utilities {
 namespace {
@@ -28,14 +28,10 @@ constexpr std::array<char, 16> kHexDigits{'0', '1', '2', '3', '4', '5', '6', '7'
 
 std::string_view describe(HashError error) noexcept {
     switch (error) {
-        case HashError::OpenFailed:
-            return "file could not be opened for reading";
-        case HashError::ReadFailed:
-            return "an I/O error occurred while reading the file";
-        case HashError::NotARegularFile:
-            return "target is not a regular file";
-        case HashError::DigestFailed:
-            return "the SHA-256 implementation reported an error";
+        case HashError::OpenFailed: return "file could not be opened for reading";
+        case HashError::ReadFailed: return "an I/O error occurred while reading the file";
+        case HashError::NotARegularFile: return "target is not a regular file";
+        case HashError::DigestFailed: return "the SHA-256 implementation reported an error";
     }
     return "unknown hashing error";
 }
@@ -124,8 +120,8 @@ Expected<std::string, HashError> sha256_file(const std::filesystem::path& path,
             in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
             const std::streamsize got = in.gcount();
             if (got > 0) {
-                hasher.update(std::as_bytes(
-                    std::span{buffer.data(), static_cast<std::size_t>(got)}));
+                hasher.update(
+                    std::as_bytes(std::span{buffer.data(), static_cast<std::size_t>(got)}));
             }
         }
         // eof is the expected exit; anything else is a genuine read error.

@@ -7,8 +7,6 @@
 /// agree about chunk boundaries, digests, resume and idempotency. A test
 /// with a fake server on either side would pass while they disagreed.
 
-#include <gtest/gtest.h>
-
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -16,8 +14,9 @@
 #include <random>
 #include <string>
 
-#include "db_fixture.hpp"
+#include <gtest/gtest.h>
 
+#include "db_fixture.hpp"
 #include "syncbox/auth/auth_service.hpp"
 #include "syncbox/db/repositories.hpp"
 #include "syncbox/http/router.hpp"
@@ -260,8 +259,7 @@ TEST_F(TransferTest, ASecondVersionReplacesTheFirstOnlyWithTheRightBase) {
     ASSERT_TRUE(one.has_value()) << one.error().message;
 
     auto two = upload("tracked.txt", "version two", one->version_id);
-    ASSERT_TRUE(two.has_value())
-        << to_string(two.error().kind) << ": " << two.error().message;
+    ASSERT_TRUE(two.has_value()) << to_string(two.error().kind) << ": " << two.error().message;
     EXPECT_EQ(two->file_id, one->file_id);
     EXPECT_NE(two->version_id, one->version_id);
 }
@@ -353,8 +351,8 @@ TEST_F(TransferTest, AnInterruptedUploadResumesFromWhatTheServerHas) {
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
 
     for (int index = 0; index < 2; ++index) {
-        const std::string chunk = content.substr(static_cast<std::size_t>(index) * kTestChunkSize,
-                                                 kTestChunkSize);
+        const std::string chunk =
+            content.substr(static_cast<std::size_t>(index) * kTestChunkSize, kTestChunkSize);
         auto headers = authorized();
         headers["Content-SHA256"] = utilities::sha256_string(chunk);
 
@@ -446,8 +444,8 @@ TEST_F(TransferTest, ResendingAChunkIsAcceptedRatherThanRefused) {
 
     const std::string chunk = content.substr(0, kTestChunkSize);
     for (int attempt = 0; attempt < 2; ++attempt) {
-        auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0", chunk,
-                                      authorized());
+        auto put =
+            client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0", chunk, authorized());
         ASSERT_TRUE(put.has_value());
         EXPECT_EQ(put->status, 200) << put->body;
     }
@@ -497,8 +495,8 @@ TEST_F(TransferTest, AChunkOfTheWrongLengthIsRefused) {
     ASSERT_TRUE(opened.has_value());
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
 
-    auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0",
-                                 content.substr(0, 10), authorized());
+    auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0", content.substr(0, 10),
+                                  authorized());
     ASSERT_TRUE(put.has_value());
     EXPECT_EQ(put->status, 422) << put->body;
 }
@@ -513,8 +511,8 @@ TEST_F(TransferTest, AChunkIndexOutsideTheUploadIsRefused) {
     ASSERT_TRUE(opened.has_value());
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
 
-    auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/5", "ten bytes!",
-                                 authorized());
+    auto put =
+        client_->put_bytes("/api/v1/uploads/" + session + "/chunks/5", "ten bytes!", authorized());
     ASSERT_TRUE(put.has_value());
     EXPECT_EQ(put->status, 404) << put->body;
 }
@@ -573,8 +571,8 @@ TEST_F(TransferTest, AnUploadThatFailsAtCommitDoesNotLeaveItsChunksOnDisk) {
     ASSERT_EQ(opened->status, 201) << opened->body;
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
 
-    auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0", content,
-                                  authorized());
+    auto put =
+        client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0", content, authorized());
     ASSERT_TRUE(put.has_value());
     ASSERT_EQ(put->status, 200) << put->body;
     ASSERT_TRUE(store_->has_chunk(session, 0));
@@ -600,7 +598,7 @@ TEST_F(TransferTest, CompletingBeforeEveryChunkArrivedIsRefused) {
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
 
     auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0",
-                                 content.substr(0, kTestChunkSize), authorized());
+                                  content.substr(0, kTestChunkSize), authorized());
     ASSERT_TRUE(put.has_value());
     ASSERT_EQ(put->status, 200);
 
@@ -664,8 +662,7 @@ TEST_F(TransferTest, AnotherUsersSyncRootIsNotFound) {
 }
 
 TEST_F(TransferTest, EveryTransferEndpointRequiresAToken) {
-    auto created = client_->post_json("/api/v1/uploads", nlohmann::json::object(),
-                                      generate_uuid());
+    auto created = client_->post_json("/api/v1/uploads", nlohmann::json::object(), generate_uuid());
     ASSERT_TRUE(created.has_value());
     EXPECT_EQ(created->status, 401);
 
@@ -692,7 +689,7 @@ TEST_F(TransferTest, ACancelledSessionAcceptsNothingMore) {
     const auto session = (*opened->json())["upload_session_id"].get<std::string>();
 
     auto put = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/0",
-                                 content.substr(0, kTestChunkSize), authorized());
+                                  content.substr(0, kTestChunkSize), authorized());
     ASSERT_TRUE(put.has_value());
     ASSERT_EQ(put->status, 200);
 
@@ -701,7 +698,7 @@ TEST_F(TransferTest, ACancelledSessionAcceptsNothingMore) {
     EXPECT_EQ(cancelled->status, 204) << cancelled->body;
 
     auto again = client_->put_bytes("/api/v1/uploads/" + session + "/chunks/1",
-                                   content.substr(kTestChunkSize), authorized());
+                                    content.substr(kTestChunkSize), authorized());
     ASSERT_TRUE(again.has_value());
     EXPECT_EQ(again->status, 409) << again->body;
 

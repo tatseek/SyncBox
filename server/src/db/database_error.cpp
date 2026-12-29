@@ -4,14 +4,14 @@ namespace syncbox::db {
 
 std::string_view to_string(DbErrorKind kind) {
     switch (kind) {
-        case DbErrorKind::Config:        return "config";
-        case DbErrorKind::Connect:       return "connect";
-        case DbErrorKind::Timeout:       return "timeout";
-        case DbErrorKind::Query:         return "query";
-        case DbErrorKind::Conflict:      return "conflict";
+        case DbErrorKind::Config: return "config";
+        case DbErrorKind::Connect: return "connect";
+        case DbErrorKind::Timeout: return "timeout";
+        case DbErrorKind::Query: return "query";
+        case DbErrorKind::Conflict: return "conflict";
         case DbErrorKind::Serialization: return "serialization";
-        case DbErrorKind::NotFound:      return "not_found";
-        case DbErrorKind::Integrity:     return "integrity";
+        case DbErrorKind::NotFound: return "not_found";
+        case DbErrorKind::Integrity: return "integrity";
     }
     return "query";
 }
@@ -34,7 +34,7 @@ DbErrorKind classify_sqlstate(std::string_view sqlstate) {
     // Class 08: connection exception.
     if (sqlstate.substr(0, 2) == "08") return DbErrorKind::Connect;
 
-    if (sqlstate == "23505") return DbErrorKind::Conflict;   // unique_violation
+    if (sqlstate == "23505") return DbErrorKind::Conflict;  // unique_violation
 
     // Other class 23 integrity violations: foreign key, check, not null.
     if (sqlstate.substr(0, 2) == "23") return DbErrorKind::Integrity;

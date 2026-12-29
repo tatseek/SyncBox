@@ -4,10 +4,10 @@
 /// The queue's value is entirely in what survives a crash, so the tests
 /// here are about persistence and idempotency rather than about SQL.
 
-#include <gtest/gtest.h>
-
 #include <filesystem>
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/state/local_store.hpp"
 
@@ -45,8 +45,7 @@ class TemporaryDirectory {
 public:
     TemporaryDirectory() {
         path_ = std::filesystem::temp_directory_path() /
-                ("syncbox-store-test-" +
-                 std::to_string(reinterpret_cast<std::uintptr_t>(this)));
+                ("syncbox-store-test-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
         std::filesystem::create_directories(path_);
     }
     TemporaryDirectory(const TemporaryDirectory&) = delete;
@@ -237,8 +236,7 @@ TEST(LocalStore, StartingAnOperationCountsAnAttempt) {
     ASSERT_TRUE(id.has_value());
 
     ASSERT_TRUE(store.set_operation_state(*id, OperationState::InProgress).has_value());
-    ASSERT_TRUE(store.set_operation_state(*id, OperationState::Retryable, "no route")
-                    .has_value());
+    ASSERT_TRUE(store.set_operation_state(*id, OperationState::Retryable, "no route").has_value());
     ASSERT_TRUE(store.set_operation_state(*id, OperationState::InProgress).has_value());
 
     auto found = store.find_operation(upload_of("a.txt").operation_id);
@@ -251,9 +249,8 @@ TEST(LocalStore, AFailureRecordsItsReason) {
     auto store = make_store();
     auto id = store.enqueue(upload_of("a.txt"));
     ASSERT_TRUE(id.has_value());
-    ASSERT_TRUE(
-        store.set_operation_state(*id, OperationState::Failed, "the path was rejected")
-            .has_value());
+    ASSERT_TRUE(store.set_operation_state(*id, OperationState::Failed, "the path was rejected")
+                    .has_value());
 
     auto failed = store.operations(OperationState::Failed);
     ASSERT_TRUE(failed.has_value());
@@ -266,8 +263,7 @@ TEST(LocalStore, RetryableWorkIsHandedOutAgain) {
     auto store = make_store();
     auto id = store.enqueue(upload_of("a.txt"));
     ASSERT_TRUE(id.has_value());
-    ASSERT_TRUE(store.set_operation_state(*id, OperationState::Retryable, "timeout")
-                    .has_value());
+    ASSERT_TRUE(store.set_operation_state(*id, OperationState::Retryable, "timeout").has_value());
 
     auto next = store.next_operation();
     ASSERT_TRUE(next.has_value());

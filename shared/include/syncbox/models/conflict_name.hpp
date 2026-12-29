@@ -36,9 +36,10 @@ namespace syncbox::models {
 ///                      characters disambiguate two different edits from the
 ///                      same device.
 /// @param fallback_id   used when the device name sanitises to nothing.
-[[nodiscard]] Expected<RelativePath, PathError> make_conflict_path(
-    const RelativePath& original, std::string_view device_label,
-    std::string_view content_hash, std::string_view fallback_id);
+[[nodiscard]] Expected<RelativePath, PathError> make_conflict_path(const RelativePath& original,
+                                                                   std::string_view device_label,
+                                                                   std::string_view content_hash,
+                                                                   std::string_view fallback_id);
 
 /// Strips characters that cannot appear in a path component, collapses
 /// runs of whitespace, and trims. Returns an empty string when nothing
@@ -47,8 +48,7 @@ namespace syncbox::models {
 /// Exposed because a device name is user-supplied text on its way to
 /// becoming a filename, which is exactly the conversion worth testing on its
 /// own (spec 16.2).
-[[nodiscard]] std::string sanitize_label(std::string_view label,
-                                         std::size_t max_length = 40);
+[[nodiscard]] std::string sanitize_label(std::string_view label, std::size_t max_length = 40);
 
 /// True when @p path looks like something make_conflict_path produced.
 ///

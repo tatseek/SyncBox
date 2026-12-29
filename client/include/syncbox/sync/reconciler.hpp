@@ -13,12 +13,12 @@ namespace syncbox::sync {
 
 /// What happened to a path between two observations of the tree.
 enum class ChangeType {
-    Created,     ///< Present now, absent before.
-    Modified,    ///< Present in both, content differs.
-    Deleted,     ///< Absent now, present before.
-    Renamed,     ///< Same entry, different path (matched by file identity,
-                 ///< or by a change of letter case at the same logical path).
-    TypeChanged, ///< A file became a directory, or the reverse.
+    Created,      ///< Present now, absent before.
+    Modified,     ///< Present in both, content differs.
+    Deleted,      ///< Absent now, present before.
+    Renamed,      ///< Same entry, different path (matched by file identity,
+                  ///< or by a change of letter case at the same logical path).
+    TypeChanged,  ///< A file became a directory, or the reverse.
 };
 
 [[nodiscard]] std::string_view to_string(ChangeType type) noexcept;

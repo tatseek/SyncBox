@@ -32,13 +32,13 @@ struct AccessClaims {
 };
 
 enum class JwtError {
-    Malformed,        ///< Not three base64url segments, or not valid JSON.
-    UnsupportedAlg,   ///< Anything but HS256, including `none`.
+    Malformed,       ///< Not three base64url segments, or not valid JSON.
+    UnsupportedAlg,  ///< Anything but HS256, including `none`.
     BadSignature,
     Expired,
     NotYetValid,
     MissingClaim,
-    WeakSecret,       ///< The signing key is too short to be safe.
+    WeakSecret,  ///< The signing key is too short to be safe.
 };
 
 std::string_view to_string(JwtError error);
@@ -59,10 +59,9 @@ inline constexpr std::size_t kMinimumSecretLength = 32;
 ///
 /// The signature is checked before anything in the payload is trusted, and
 /// compared in constant time.
-[[nodiscard]] Expected<AccessClaims, JwtError> verify_access_token(std::string_view token,
-                                                                   std::string_view secret,
-                                                                   std::int64_t now_unix,
-                                                                   std::int64_t leeway_seconds = 30);
+[[nodiscard]] Expected<AccessClaims, JwtError> verify_access_token(
+    std::string_view token, std::string_view secret, std::int64_t now_unix,
+    std::int64_t leeway_seconds = 30);
 
 /// Reads the claims WITHOUT verifying anything. For logging a rejected
 /// token only. Never use the result for an authorization decision.

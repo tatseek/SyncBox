@@ -27,10 +27,10 @@ std::int64_t system_now() {
 /// syntax error and should not be shown either.
 TransferFailure from_db(const db::DbError& error) {
     switch (error.kind) {
-        case db::DbErrorKind::Conflict:  return TransferFailure::StaleBase;
-        case db::DbErrorKind::NotFound:  return TransferFailure::NoSuchSession;
+        case db::DbErrorKind::Conflict: return TransferFailure::StaleBase;
+        case db::DbErrorKind::NotFound: return TransferFailure::NoSuchSession;
         case db::DbErrorKind::Integrity: return TransferFailure::InvalidPath;
-        default:                         return TransferFailure::Internal;
+        default: return TransferFailure::Internal;
     }
 }
 
@@ -38,22 +38,22 @@ TransferFailure from_db(const db::DbError& error) {
 
 std::string_view to_string(TransferFailure failure) {
     switch (failure) {
-        case TransferFailure::InvalidPath:       return "invalid_path";
-        case TransferFailure::InvalidHash:       return "invalid_hash";
-        case TransferFailure::TooLarge:          return "too_large";
-        case TransferFailure::NoSuchSyncRoot:    return "no_such_sync_root";
-        case TransferFailure::NoSuchSession:     return "no_such_session";
-        case TransferFailure::SessionNotOpen:    return "session_not_open";
-        case TransferFailure::SessionExpired:    return "session_expired";
-        case TransferFailure::BadChunkIndex:     return "bad_chunk_index";
-        case TransferFailure::BadChunkSize:      return "bad_chunk_size";
+        case TransferFailure::InvalidPath: return "invalid_path";
+        case TransferFailure::InvalidHash: return "invalid_hash";
+        case TransferFailure::TooLarge: return "too_large";
+        case TransferFailure::NoSuchSyncRoot: return "no_such_sync_root";
+        case TransferFailure::NoSuchSession: return "no_such_session";
+        case TransferFailure::SessionNotOpen: return "session_not_open";
+        case TransferFailure::SessionExpired: return "session_expired";
+        case TransferFailure::BadChunkIndex: return "bad_chunk_index";
+        case TransferFailure::BadChunkSize: return "bad_chunk_size";
         case TransferFailure::ChunkHashMismatch: return "chunk_hash_mismatch";
-        case TransferFailure::IncompleteUpload:  return "incomplete_upload";
-        case TransferFailure::ContentMismatch:   return "content_mismatch";
-        case TransferFailure::StaleBase:         return "stale_base";
-        case TransferFailure::PathConflict:      return "path_conflict";
-        case TransferFailure::Storage:           return "storage";
-        case TransferFailure::Internal:          return "internal";
+        case TransferFailure::IncompleteUpload: return "incomplete_upload";
+        case TransferFailure::ContentMismatch: return "content_mismatch";
+        case TransferFailure::StaleBase: return "stale_base";
+        case TransferFailure::PathConflict: return "path_conflict";
+        case TransferFailure::Storage: return "storage";
+        case TransferFailure::Internal: return "internal";
     }
     return "internal";
 }
@@ -73,8 +73,7 @@ struct UploadService::Impl {
     /// "Not yours" and "does not exist" give the same answer, so a caller
     /// cannot discover another user's session ids by watching which ones
     /// produce a different error.
-    Expected<models::UploadSession, TransferFailure> load(pqxx::work& tx,
-                                                          std::string_view user_id,
+    Expected<models::UploadSession, TransferFailure> load(pqxx::work& tx, std::string_view user_id,
                                                           std::string_view session_id) const {
         auto found = db::upload_sessions::find_by_id(tx, session_id);
         if (!found) return Unexpected<TransferFailure>{from_db(found.error())};
@@ -208,9 +207,8 @@ Expected<UploadProgress, TransferFailure> UploadService::create(
             session.chunk_size = static_cast<std::int32_t>(impl.config.chunk_size);
             session.chunk_count = chunk_count_for(request.size_bytes);
             session.status = models::UploadStatus::Open;
-            session.on_conflict = request.on_conflict == ConflictPolicy::CreateCopy
-                                      ? "create_copy"
-                                      : "fail";
+            session.on_conflict =
+                request.on_conflict == ConflictPolicy::CreateCopy ? "create_copy" : "fail";
             session.idempotency_key = request.idempotency_key;
             session.expires_at = impl.now() + impl.config.session_ttl.count();
 
@@ -328,8 +326,8 @@ Expected<UploadProgress, TransferFailure> UploadService::put_chunk(
     if (!lease) return Unexpected<TransferFailure>{TransferFailure::Internal};
     pqxx::work tx{**lease};
 
-    auto recorded = db::upload_chunks::record(tx, session.id, index, actual,
-                                              static_cast<int>(bytes.size()));
+    auto recorded =
+        db::upload_chunks::record(tx, session.id, index, actual, static_cast<int>(bytes.size()));
     if (!recorded) return Unexpected<TransferFailure>{from_db(recorded.error())};
 
     auto described = impl.describe(tx, session);
@@ -339,7 +337,7 @@ Expected<UploadProgress, TransferFailure> UploadService::put_chunk(
 }
 
 Expected<UploadProgress, TransferFailure> UploadService::progress(std::string_view user_id,
-                                                                   std::string_view session_id) {
+                                                                  std::string_view session_id) {
     auto& impl = *impl_;
 
     auto lease = impl.pool->acquire();
@@ -358,7 +356,7 @@ Expected<UploadProgress, TransferFailure> UploadService::progress(std::string_vi
 // --- complete ---------------------------------------------------------------
 
 Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_view user_id,
-                                                                   std::string_view session_id) {
+                                                                  std::string_view session_id) {
     auto& impl = *impl_;
 
     models::UploadSession session;
@@ -427,9 +425,8 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
             auto lease = impl.pool->acquire();
             if (!lease) return;
             pqxx::work tx{**lease};
-            auto moved = db::upload_sessions::transition(tx, session.id,
-                                                         models::UploadStatus::Assembling,
-                                                         models::UploadStatus::Failed);
+            auto moved = db::upload_sessions::transition(
+                tx, session.id, models::UploadStatus::Assembling, models::UploadStatus::Failed);
             if (moved) tx.commit();
         }
         if (auto cleaned = impl.store->discard_session(session.id); !cleaned) {
@@ -480,8 +477,8 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
                                          static_cast<std::int64_t>(stored_size), *key);
         if (!ensured) return syncbox::Unexpected<db::DbError>{ensured.error()};
 
-        auto existing = db::files::find_active_by_path(tx, session.sync_root_id,
-                                                       session.relative_path);
+        auto existing =
+            db::files::find_active_by_path(tx, session.sync_root_id, session.relative_path);
         if (!existing) return syncbox::Unexpected<db::DbError>{existing.error()};
 
         if (*existing) {
@@ -496,9 +493,10 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
             // file was deleted or moved since the client read it.
             if (session.base_version_id) {
                 failure = TransferFailure::StaleBase;
-                return syncbox::Unexpected<db::DbError>{db::DbError{
-                    db::DbErrorKind::Conflict,
-                    "the file named by base_version_id is no longer at that path", {}}};
+                return syncbox::Unexpected<db::DbError>{
+                    db::DbError{db::DbErrorKind::Conflict,
+                                "the file named by base_version_id is no longer at that path",
+                                {}}};
             }
             auto made = db::files::create(tx, session.sync_root_id, session.relative_path,
                                           models::EntryType::File);
@@ -539,8 +537,8 @@ Expected<UploadProgress, TransferFailure> UploadService::complete(std::string_vi
                                                         session.device_id);
             if (!copy_path) {
                 failure = TransferFailure::InvalidPath;
-                return syncbox::Unexpected<db::DbError>{db::DbError{
-                    db::DbErrorKind::Integrity, "cannot name a conflict copy", {}}};
+                return syncbox::Unexpected<db::DbError>{
+                    db::DbError{db::DbErrorKind::Integrity, "cannot name a conflict copy", {}}};
             }
 
             auto existing_copy =

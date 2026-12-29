@@ -1,8 +1,8 @@
-#include <gtest/gtest.h>
-
 #include <chrono>
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "syncbox/watcher/event_debouncer.hpp"
 
@@ -19,9 +19,7 @@ using Clock = EventDebouncer::Clock;
 /// wall-clock time. No sleeping anywhere in this file.
 const Clock::time_point kT0{};
 
-[[nodiscard]] Clock::time_point at(std::chrono::milliseconds offset) {
-    return kT0 + offset;
-}
+[[nodiscard]] Clock::time_point at(std::chrono::milliseconds offset) { return kT0 + offset; }
 
 [[nodiscard]] FileEvent make(EventKind kind, std::string_view path,
                              std::chrono::milliseconds offset = 0ms) {
@@ -146,8 +144,7 @@ TEST(EventDebouncer, PathsDifferingOnlyByCaseCoalesceTogether) {
 // --- timing ----------------------------------------------------------------
 
 TEST(EventDebouncer, HoldsEventUntilTheQuietPeriodElapses) {
-    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms,
-                                             .max_delay = 2000ms}};
+    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms, .max_delay = 2000ms}};
     (void)debouncer.offer(make(EventKind::Modified, "a.txt"), at(0ms));
 
     EXPECT_TRUE(debouncer.poll(at(100ms)).empty());
@@ -156,8 +153,7 @@ TEST(EventDebouncer, HoldsEventUntilTheQuietPeriodElapses) {
 }
 
 TEST(EventDebouncer, EachEventRestartsTheQuietPeriod) {
-    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms,
-                                             .max_delay = 2000ms}};
+    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms, .max_delay = 2000ms}};
     (void)debouncer.offer(make(EventKind::Modified, "a.txt"), at(0ms));
     (void)debouncer.offer(make(EventKind::Modified, "a.txt"), at(200ms));
 
@@ -169,8 +165,7 @@ TEST(EventDebouncer, EachEventRestartsTheQuietPeriod) {
 TEST(EventDebouncer, MaxDelayPreventsIndefiniteStarvation) {
     // A log being appended to, or a large download in progress, emits events
     // forever. Without a hard ceiling the change would never be reported.
-    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms,
-                                             .max_delay = 1000ms}};
+    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms, .max_delay = 1000ms}};
     for (int i = 0; i <= 20; ++i) {
         (void)debouncer.offer(make(EventKind::Modified, "big.log"),
                               at(std::chrono::milliseconds{i * 100}));
@@ -180,8 +175,7 @@ TEST(EventDebouncer, MaxDelayPreventsIndefiniteStarvation) {
 }
 
 TEST(EventDebouncer, NextDeadlineReportsWhenWorkIsReady) {
-    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms,
-                                             .max_delay = 2000ms}};
+    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms, .max_delay = 2000ms}};
     EXPECT_FALSE(debouncer.next_deadline().has_value());
 
     (void)debouncer.offer(make(EventKind::Modified, "a.txt"), at(0ms));
@@ -194,16 +188,14 @@ TEST(EventDebouncer, NextDeadlineReportsWhenWorkIsReady) {
 }
 
 TEST(EventDebouncer, NextDeadlineIsTheEarliestPending) {
-    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms,
-                                             .max_delay = 2000ms}};
+    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms, .max_delay = 2000ms}};
     (void)debouncer.offer(make(EventKind::Modified, "early.txt"), at(0ms));
     (void)debouncer.offer(make(EventKind::Modified, "late.txt"), at(100ms));
     EXPECT_EQ(*debouncer.next_deadline(), at(300ms));
 }
 
 TEST(EventDebouncer, PollEmitsOnlyMaturedEntries) {
-    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms,
-                                             .max_delay = 2000ms}};
+    EventDebouncer debouncer{DebounceOptions{.quiet_period = 300ms, .max_delay = 2000ms}};
     (void)debouncer.offer(make(EventKind::Modified, "early.txt"), at(0ms));
     (void)debouncer.offer(make(EventKind::Modified, "late.txt"), at(200ms));
 

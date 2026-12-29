@@ -33,11 +33,11 @@ std::string temporary_suffix() { return ".tmp-" + generate_uuid(); }
 std::string_view to_string(StorageErrorKind kind) {
     switch (kind) {
         case StorageErrorKind::Configuration: return "configuration";
-        case StorageErrorKind::InvalidName:   return "invalid_name";
-        case StorageErrorKind::NotFound:      return "not_found";
-        case StorageErrorKind::Io:            return "io";
-        case StorageErrorKind::HashMismatch:  return "hash_mismatch";
-        case StorageErrorKind::SizeMismatch:  return "size_mismatch";
+        case StorageErrorKind::InvalidName: return "invalid_name";
+        case StorageErrorKind::NotFound: return "not_found";
+        case StorageErrorKind::Io: return "io";
+        case StorageErrorKind::HashMismatch: return "hash_mismatch";
+        case StorageErrorKind::SizeMismatch: return "size_mismatch";
     }
     return "io";
 }
@@ -72,21 +72,21 @@ StorageResult<BlobStore> BlobStore::open(fs::path root) {
     std::error_code ec;
     fs::create_directories(root / "blobs", ec);
     if (ec) {
-        return Unexpected<StorageError>{StorageError{
-            StorageErrorKind::Configuration,
-            "cannot create " + (root / "blobs").string() + ": " + ec.message()}};
+        return Unexpected<StorageError>{
+            StorageError{StorageErrorKind::Configuration,
+                         "cannot create " + (root / "blobs").string() + ": " + ec.message()}};
     }
     fs::create_directories(root / "tmp" / "uploads", ec);
     if (ec) {
-        return Unexpected<StorageError>{StorageError{
-            StorageErrorKind::Configuration,
-            "cannot create the upload scratch directory: " + ec.message()}};
+        return Unexpected<StorageError>{
+            StorageError{StorageErrorKind::Configuration,
+                         "cannot create the upload scratch directory: " + ec.message()}};
     }
     fs::create_directories(root / "tmp" / "assembly", ec);
     if (ec) {
-        return Unexpected<StorageError>{StorageError{
-            StorageErrorKind::Configuration,
-            "cannot create the assembly directory: " + ec.message()}};
+        return Unexpected<StorageError>{
+            StorageError{StorageErrorKind::Configuration,
+                         "cannot create the assembly directory: " + ec.message()}};
     }
 
     // Prove it is writable now. Discovering otherwise on the first upload
@@ -95,9 +95,8 @@ StorageResult<BlobStore> BlobStore::open(fs::path root) {
     {
         std::ofstream out{probe, std::ios::binary};
         if (!out) {
-            return Unexpected<StorageError>{
-                StorageError{StorageErrorKind::Configuration,
-                             "storage root is not writable: " + root.string()}};
+            return Unexpected<StorageError>{StorageError{
+                StorageErrorKind::Configuration, "storage root is not writable: " + root.string()}};
         }
     }
     fs::remove(probe, ec);
@@ -264,7 +263,8 @@ StorageResult<AssembledBlob> BlobStore::assemble(std::string_view session_id, in
     if (!destination) return Unexpected<StorageError>{destination.error()};
 
     const auto directory = session_directory(session_id);
-    const auto scratch = root_ / "tmp" / "assembly" / (std::string{session_id} + temporary_suffix());
+    const auto scratch =
+        root_ / "tmp" / "assembly" / (std::string{session_id} + temporary_suffix());
 
     std::error_code ec;
     utilities::Sha256 digest;
@@ -301,8 +301,8 @@ StorageResult<AssembledBlob> BlobStore::assemble(std::string_view session_id, in
                 if (!out) {
                     out.close();
                     fs::remove(scratch, ec);
-                    return Unexpected<StorageError>{StorageError{
-                        StorageErrorKind::Io, "writing the assembled file failed"}};
+                    return Unexpected<StorageError>{
+                        StorageError{StorageErrorKind::Io, "writing the assembled file failed"}};
                 }
             }
             if (in.bad()) {
@@ -328,10 +328,10 @@ StorageResult<AssembledBlob> BlobStore::assemble(std::string_view session_id, in
     // got the length wrong almost certainly got the content wrong too.
     if (total != expected_size) {
         fs::remove(scratch, ec);
-        return Unexpected<StorageError>{StorageError{
-            StorageErrorKind::SizeMismatch,
-            "assembled " + std::to_string(total) + " bytes, expected " +
-                std::to_string(expected_size)}};
+        return Unexpected<StorageError>{
+            StorageError{StorageErrorKind::SizeMismatch, "assembled " + std::to_string(total) +
+                                                             " bytes, expected " +
+                                                             std::to_string(expected_size)}};
     }
     if (actual != expected_hash) {
         // The bytes are discarded, never stored under the claimed hash. A

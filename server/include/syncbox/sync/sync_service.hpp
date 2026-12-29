@@ -74,19 +74,18 @@ public:
 
     /// Events strictly after @p cursor, oldest first.
     [[nodiscard]] Expected<ChangePage, SyncFailure> changes_since(std::string_view user_id,
-                                                                   std::string_view device_id,
-                                                                   std::string_view sync_root_id,
-                                                                   std::int64_t cursor,
-                                                                   int limit);
+                                                                  std::string_view device_id,
+                                                                  std::string_view sync_root_id,
+                                                                  std::int64_t cursor, int limit);
 
     /// Records that the device has applied everything up to @p cursor.
     ///
     /// Never moves backwards: an acknowledgement that arrives out of order
     /// must not re-deliver changes the device already applied.
     [[nodiscard]] Expected<std::int64_t, SyncFailure> acknowledge(std::string_view user_id,
-                                                                   std::string_view device_id,
-                                                                   std::string_view sync_root_id,
-                                                                   std::int64_t cursor);
+                                                                  std::string_view device_id,
+                                                                  std::string_view sync_root_id,
+                                                                  std::int64_t cursor);
 
     /// What a metadata-only commit produced.
     struct CommitResult {
@@ -101,22 +100,22 @@ public:
     /// file lives is out of date, and the move is refused rather than
     /// silently undoing someone else's.
     [[nodiscard]] Expected<CommitResult, SyncFailure> rename(std::string_view user_id,
-                                                              std::string_view file_id,
-                                                              std::string_view new_path,
-                                                              std::int64_t expected_generation);
+                                                             std::string_view file_id,
+                                                             std::string_view new_path,
+                                                             std::int64_t expected_generation);
 
     /// Tombstones a file (spec 13.6). The row is kept, so an offline device
     /// learns the file was deleted rather than finding it absent and
     /// re-uploading it.
     [[nodiscard]] Expected<CommitResult, SyncFailure> remove(std::string_view user_id,
-                                                              std::string_view file_id);
+                                                             std::string_view file_id);
 
     /// The active files in a root, for a client reconciling from scratch.
     [[nodiscard]] Expected<std::vector<models::FileRecord>, SyncFailure> list_files(
         std::string_view user_id, std::string_view sync_root_id);
 
     [[nodiscard]] Expected<models::FileRecord, SyncFailure> find_file(std::string_view user_id,
-                                                                       std::string_view file_id);
+                                                                      std::string_view file_id);
 
     [[nodiscard]] Expected<std::vector<models::FileVersion>, SyncFailure> list_versions(
         std::string_view user_id, std::string_view file_id);
@@ -143,9 +142,9 @@ public:
     /// @p device_id is recorded as the author, so the activity feed can say
     /// which session did it.
     [[nodiscard]] Expected<RestoreResult, SyncFailure> restore(std::string_view user_id,
-                                                                std::string_view device_id,
-                                                                std::string_view file_id,
-                                                                std::string_view version_id);
+                                                               std::string_view device_id,
+                                                               std::string_view file_id,
+                                                               std::string_view version_id);
 
 private:
     struct Impl;

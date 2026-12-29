@@ -23,13 +23,13 @@
 namespace syncbox::transfer {
 
 enum class UploadFailure : std::uint8_t {
-    FileUnreadable,   ///< The local file could not be opened or hashed.
-    FileChanged,      ///< It was modified while it was being sent.
-    Unauthorized,     ///< The token was rejected.
-    Rejected,         ///< The server refused the upload; see `detail`.
-    Conflict,         ///< A stale base or an occupied path.
-    Transport,        ///< The server could not be reached.
-    MalformedReply,   ///< The server answered, but not with what the protocol says.
+    FileUnreadable,  ///< The local file could not be opened or hashed.
+    FileChanged,     ///< It was modified while it was being sent.
+    Unauthorized,    ///< The token was rejected.
+    Rejected,        ///< The server refused the upload; see `detail`.
+    Conflict,        ///< A stale base or an occupied path.
+    Transport,       ///< The server could not be reached.
+    MalformedReply,  ///< The server answered, but not with what the protocol says.
 };
 
 std::string_view to_string(UploadFailure failure);

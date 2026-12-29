@@ -1,7 +1,3 @@
-#include <CLI/CLI.hpp>
-#include <spdlog/sinks/stdout_color_sinks.h>
-#include <spdlog/spdlog.h>
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -13,13 +9,17 @@
 #include <mutex>
 #include <string>
 
+#include <CLI/CLI.hpp>
+#include <spdlog/sinks/stdout_color_sinks.h>
+#include <spdlog/spdlog.h>
+
 #include "syncbox/filesystem/scan_json.hpp"
 #include "syncbox/filesystem/scanner.hpp"
 #include "syncbox/net/http_client.hpp"
-#include "syncbox/sync/reconciler.hpp"
-#include "syncbox/transfer/downloader.hpp"
 #include "syncbox/state/local_store.hpp"
 #include "syncbox/sync/engine.hpp"
+#include "syncbox/sync/reconciler.hpp"
+#include "syncbox/transfer/downloader.hpp"
 #include "syncbox/transfer/uploader.hpp"
 #include "syncbox/utilities/version.hpp"
 #include "syncbox/watcher/event_debouncer.hpp"
@@ -55,14 +55,12 @@ namespace sbfs = syncbox::filesystem;
         ++unit;
     }
     char buffer[64];
-    std::snprintf(buffer, sizeof(buffer), (unit == 0 ? "%.0f %s" : "%.1f %s"),
-                  value, kUnits[unit]);
+    std::snprintf(buffer, sizeof(buffer), (unit == 0 ? "%.0f %s" : "%.1f %s"), value, kUnits[unit]);
     return buffer;
 }
 
-int run_scan(const std::string& root, const std::string& output_path,
-             bool no_hashes, bool no_identities, std::size_t block_size,
-             bool quiet) {
+int run_scan(const std::string& root, const std::string& output_path, bool no_hashes,
+             bool no_identities, std::size_t block_size, bool quiet) {
     sbfs::ScanOptions options;
     options.compute_hashes = !no_hashes;
     options.read_identities = !no_identities;
@@ -76,8 +74,7 @@ int run_scan(const std::string& root, const std::string& output_path,
 
     // A root that could not be opened at all yields no entries and one issue.
     const bool root_unusable = result.entries.empty() && result.issues.size() == 1 &&
-                               result.stats.files == 0 &&
-                               result.stats.directories == 0;
+                               result.stats.files == 0 && result.stats.directories == 0;
 
     const nlohmann::ordered_json document = sbfs::to_json(result);
 
@@ -122,8 +119,8 @@ int run_scan(const std::string& root, const std::string& output_path,
 }
 
 /// Loads a side of a diff: either a saved scan, or a directory to scan now.
-[[nodiscard]] syncbox::Expected<sbfs::ScanResult, std::string> load_side(
-    const std::string& target, bool compute_hashes) {
+[[nodiscard]] syncbox::Expected<sbfs::ScanResult, std::string> load_side(const std::string& target,
+                                                                         bool compute_hashes) {
     std::error_code ec;
     if (std::filesystem::is_directory(target, ec) && !ec) {
         sbfs::ScanOptions options;
@@ -133,8 +130,8 @@ int run_scan(const std::string& root, const std::string& output_path,
     return sbfs::read_scan_file(target);
 }
 
-int run_diff(const std::string& before_target, const std::string& after_target,
-             bool as_json, bool no_hashes, bool no_renames) {
+int run_diff(const std::string& before_target, const std::string& after_target, bool as_json,
+             bool no_hashes, bool no_renames) {
     auto before = load_side(before_target, !no_hashes);
     if (!before.has_value()) {
         spdlog::error("{}", before.error());
@@ -150,16 +147,14 @@ int run_diff(const std::string& before_target, const std::string& after_target,
     options.detect_renames = !no_renames;
     options.compare_hashes = !no_hashes;
 
-    const syncbox::sync::ChangeSet changes =
-        syncbox::sync::reconcile(*before, *after, options);
+    const syncbox::sync::ChangeSet changes = syncbox::sync::reconcile(*before, *after, options);
 
     if (as_json) {
         nlohmann::ordered_json items = nlohmann::ordered_json::array();
         for (const auto& change : changes.changes) {
-            nlohmann::ordered_json item{
-                {"type", syncbox::sync::to_string(change.type)},
-                {"path", change.entry.path.display()},
-                {"reason", change.reason}};
+            nlohmann::ordered_json item{{"type", syncbox::sync::to_string(change.type)},
+                                        {"path", change.entry.path.display()},
+                                        {"reason", change.reason}};
             if (change.old_path.has_value()) {
                 item["old_path"] = change.old_path->display();
             }
@@ -170,16 +165,15 @@ int run_diff(const std::string& before_target, const std::string& after_target,
             }
             items.push_back(std::move(item));
         }
-        const nlohmann::ordered_json document{
-            {"stats",
-             {{"unchanged", changes.stats.unchanged},
-              {"created", changes.stats.created},
-              {"modified", changes.stats.modified},
-              {"deleted", changes.stats.deleted},
-              {"renamed", changes.stats.renamed},
-              {"type_changed", changes.stats.type_changed},
-              {"indeterminate", changes.stats.indeterminate}}},
-            {"changes", std::move(items)}};
+        const nlohmann::ordered_json document{{"stats",
+                                               {{"unchanged", changes.stats.unchanged},
+                                                {"created", changes.stats.created},
+                                                {"modified", changes.stats.modified},
+                                                {"deleted", changes.stats.deleted},
+                                                {"renamed", changes.stats.renamed},
+                                                {"type_changed", changes.stats.type_changed},
+                                                {"indeterminate", changes.stats.indeterminate}}},
+                                              {"changes", std::move(items)}};
         std::cout << document.dump(2) << '\n';
     } else {
         for (const auto& change : changes.changes) {
@@ -191,12 +185,12 @@ int run_diff(const std::string& before_target, const std::string& after_target,
                              change.entry.path.display());
             }
         }
-        spdlog::info("{} unchanged, {} changed ({} created, {} modified, {} deleted, "
-                     "{} renamed, {} type changed)",
-                     changes.stats.unchanged, changes.stats.total_changes(),
-                     changes.stats.created, changes.stats.modified,
-                     changes.stats.deleted, changes.stats.renamed,
-                     changes.stats.type_changed);
+        spdlog::info(
+            "{} unchanged, {} changed ({} created, {} modified, {} deleted, "
+            "{} renamed, {} type changed)",
+            changes.stats.unchanged, changes.stats.total_changes(), changes.stats.created,
+            changes.stats.modified, changes.stats.deleted, changes.stats.renamed,
+            changes.stats.type_changed);
         if (changes.stats.indeterminate > 0) {
             spdlog::warn("{} entries could not be compared and were assumed modified",
                          changes.stats.indeterminate);
@@ -222,8 +216,7 @@ int run_watch(const std::string& root, bool quiet, bool raw,
               std::chrono::milliseconds quiet_period) {
     auto created = syncbox::watcher::make_file_watcher(root);
     if (!created.has_value()) {
-        spdlog::error("Cannot watch {}: {}", root,
-                      syncbox::watcher::describe(created.error()));
+        spdlog::error("Cannot watch {}: {}", root, syncbox::watcher::describe(created.error()));
         return 2;
     }
     auto watcher = std::move(*created);
@@ -234,8 +227,7 @@ int run_watch(const std::string& root, bool quiet, bool raw,
 
     syncbox::watcher::DebounceOptions debounce_options;
     debounce_options.quiet_period = quiet_period;
-    debounce_options.max_delay = std::max(quiet_period * 6,
-                                          std::chrono::milliseconds{2000});
+    debounce_options.max_delay = std::max(quiet_period * 6, std::chrono::milliseconds{2000});
     syncbox::watcher::EventDebouncer debouncer{debounce_options};
 
     const auto report = [&](const syncbox::watcher::FileEvent& event) {
@@ -256,21 +248,18 @@ int run_watch(const std::string& root, bool quiet, bool raw,
             report(event);
             return;
         }
-        for (const auto& ready :
-             debouncer.offer(event, std::chrono::steady_clock::now())) {
+        for (const auto& ready : debouncer.offer(event, std::chrono::steady_clock::now())) {
             report(ready);
         }
         g_wake.notify_all();
     });
 
     if (!started.has_value()) {
-        spdlog::error("Cannot watch {}: {}", root,
-                      syncbox::watcher::describe(started.error()));
+        spdlog::error("Cannot watch {}: {}", root, syncbox::watcher::describe(started.error()));
         return 2;
     }
 
-    spdlog::info("Watching {}{} -- press Ctrl+C to stop", root,
-                 raw ? " (raw, no debouncing)" : "");
+    spdlog::info("Watching {}{} -- press Ctrl+C to stop", root, raw ? " (raw, no debouncing)" : "");
 
     while (!g_interrupted.load(std::memory_order_acquire)) {
         {
@@ -290,8 +279,7 @@ int run_watch(const std::string& root, bool quiet, bool raw,
                 // thread, the predicate is still false, and it sleeps again
                 // without ever polling.
                 g_wake.wait(lock, [&] {
-                    return g_interrupted.load(std::memory_order_acquire) ||
-                           debouncer.pending() > 0;
+                    return g_interrupted.load(std::memory_order_acquire) || debouncer.pending() > 0;
                 });
             }
         }
@@ -352,8 +340,7 @@ int run_ping(const std::string& host, std::uint16_t port, int attempts, bool as_
     }
 
     if (!result->ok()) {
-        spdlog::error("{}:{} answered {} -- reachable but not healthy", host, port,
-                      result->status);
+        spdlog::error("{}:{} answered {} -- reachable but not healthy", host, port, result->status);
         if (as_json) {
             std::cout << nlohmann::json{{"reachable", true}, {"status", result->status}}.dump(2)
                       << '\n';
@@ -374,8 +361,7 @@ int run_ping(const std::string& host, std::uint16_t port, int attempts, bool as_
         spdlog::info("{}:{} is up -- {} {} ({}), {} ms, {} attempt(s)", host, port,
                      body ? body->value("name", "unknown") : "unknown",
                      body ? body->value("version", "?") : "?",
-                     body ? body->value("platform", "?") : "?", elapsed.count(),
-                     result->attempts);
+                     body ? body->value("platform", "?") : "?", elapsed.count(), result->attempts);
     }
     return 0;
 }
@@ -386,7 +372,7 @@ int run_ping(const std::string& host, std::uint16_t port, int attempts, bool as_
 /// slow link legitimately takes longer than a metadata call, and timing it
 /// out would turn a slow upload into a failing one.
 [[nodiscard]] syncbox::net::ClientConfig transfer_client_config(const std::string& host,
-                                                                 std::uint16_t port) {
+                                                                std::uint16_t port) {
     syncbox::net::ClientConfig config;
     config.host = host;
     config.port = port;
@@ -397,8 +383,8 @@ int run_ping(const std::string& host, std::uint16_t port, int attempts, bool as_
 
 int run_upload(const std::string& host, std::uint16_t port, const std::string& token,
                const std::string& sync_root_id, const std::string& local_path,
-               const std::string& relative_path, const std::string& base_version,
-               bool as_json, bool quiet) {
+               const std::string& relative_path, const std::string& base_version, bool as_json,
+               bool quiet) {
     if (token.empty()) {
         spdlog::error(
             "no access token: pass --token or set SYNCBOX_ACCESS_TOKEN (get one from "
@@ -433,15 +419,14 @@ int run_upload(const std::string& host, std::uint16_t port, const std::string& t
         std::chrono::steady_clock::now() - started);
 
     if (!result) {
-        spdlog::error("upload failed ({}): {}",
-                      syncbox::transfer::to_string(result.error().kind),
+        spdlog::error("upload failed ({}): {}", syncbox::transfer::to_string(result.error().kind),
                       result.error().message);
         if (as_json) {
-            std::cout << nlohmann::json{
-                             {"ok", false},
-                             {"error", syncbox::transfer::to_string(result.error().kind)},
-                             {"message", result.error().message},
-                             {"status", result.error().status}}
+            std::cout << nlohmann::json{{"ok", false},
+                                        {"error",
+                                         syncbox::transfer::to_string(result.error().kind)},
+                                        {"message", result.error().message},
+                                        {"status", result.error().status}}
                              .dump(2)
                       << '\n';
         }
@@ -464,9 +449,8 @@ int run_upload(const std::string& host, std::uint16_t port, const std::string& t
                   << '\n';
     } else {
         spdlog::info("uploaded {} as version {} ({}, {} of {} chunk(s), {} ms){}",
-                     request.relative_path, result->version_id,
-                     human_bytes(result->size_bytes), result->chunks_sent,
-                     result->chunk_count, elapsed.count(),
+                     request.relative_path, result->version_id, human_bytes(result->size_bytes),
+                     result->chunks_sent, result->chunk_count, elapsed.count(),
                      result->deduplicated ? " -- content was already stored" : "");
     }
     return 0;
@@ -494,15 +478,14 @@ int run_download(const std::string& host, std::uint16_t port, const std::string&
         std::chrono::steady_clock::now() - started);
 
     if (!result) {
-        spdlog::error("download failed ({}): {}",
-                      syncbox::transfer::to_string(result.error().kind),
+        spdlog::error("download failed ({}): {}", syncbox::transfer::to_string(result.error().kind),
                       result.error().message);
         if (as_json) {
-            std::cout << nlohmann::json{
-                             {"ok", false},
-                             {"error", syncbox::transfer::to_string(result.error().kind)},
-                             {"message", result.error().message},
-                             {"status", result.error().status}}
+            std::cout << nlohmann::json{{"ok", false},
+                                        {"error",
+                                         syncbox::transfer::to_string(result.error().kind)},
+                                        {"message", result.error().message},
+                                        {"status", result.error().status}}
                              .dump(2)
                       << '\n';
         }
@@ -586,11 +569,12 @@ int run_sync(const std::string& host, std::uint16_t port, const std::string& tok
     if (!once) {
         engine.on_pass([](const syncbox::sync::PassStats& stats) {
             if (stats.idle()) return;  // Say nothing when nothing happened.
-            spdlog::info("pass: {} event(s), {} downloaded, {} uploaded, {} deleted, "
-                         "{} renamed, {} conflict(s), {} failed (cursor {} -> {})",
-                         stats.events_received, stats.downloaded, stats.uploaded,
-                         stats.remote_deleted, stats.remote_renamed, stats.conflicts,
-                         stats.failed, stats.cursor_before, stats.cursor_after);
+            spdlog::info(
+                "pass: {} event(s), {} downloaded, {} uploaded, {} deleted, "
+                "{} renamed, {} conflict(s), {} failed (cursor {} -> {})",
+                stats.events_received, stats.downloaded, stats.uploaded, stats.remote_deleted,
+                stats.remote_renamed, stats.conflicts, stats.failed, stats.cursor_before,
+                stats.cursor_after);
         });
 
         auto ran = engine.run();
@@ -638,11 +622,11 @@ int run_sync(const std::string& host, std::uint16_t port, const std::string& tok
                          .dump(2)
                   << '\n';
     } else {
-        spdlog::info("{} event(s) in, {} downloaded, {} uploaded, {} deleted, {} renamed, "
-                     "{} conflict(s), {} failed",
-                     pass->events_received, pass->downloaded, pass->uploaded,
-                     pass->remote_deleted, pass->remote_renamed, pass->conflicts,
-                     pass->failed);
+        spdlog::info(
+            "{} event(s) in, {} downloaded, {} uploaded, {} deleted, {} renamed, "
+            "{} conflict(s), {} failed",
+            pass->events_received, pass->downloaded, pass->uploaded, pass->remote_deleted,
+            pass->remote_renamed, pass->conflicts, pass->failed);
     }
 
     // A pass that could not finish every operation is reported as such, so
@@ -673,21 +657,17 @@ int main(int argc, char** argv) {
         "scan", "Recursively scan a directory and emit a machine-readable result");
 
     std::string root;
-    scan->add_option("root", root, "Directory to scan")
-        ->required()
-        ->check(CLI::ExistingDirectory);
+    scan->add_option("root", root, "Directory to scan")->required()->check(CLI::ExistingDirectory);
 
     std::string output_path;
-    scan->add_option("-o,--output", output_path,
-                     "Write JSON here instead of standard output");
+    scan->add_option("-o,--output", output_path, "Write JSON here instead of standard output");
 
     bool no_hashes = false;
     scan->add_flag("--no-hashes", no_hashes,
                    "Skip SHA-256 computation (much faster, metadata only)");
 
     bool no_identities = false;
-    scan->add_flag("--no-identities", no_identities,
-                   "Skip reading platform file identities");
+    scan->add_flag("--no-identities", no_identities, "Skip reading platform file identities");
 
     std::size_t block_size = 64 * 1024;
     scan->add_option("--block-size", block_size, "Bytes per read while hashing")
@@ -706,21 +686,21 @@ int main(int argc, char** argv) {
         ->check(CLI::ExistingDirectory);
 
     bool watch_quiet = false;
-    watch->add_flag("-q,--quiet", watch_quiet,
-                    "Report only overflows and the final summary");
+    watch->add_flag("-q,--quiet", watch_quiet, "Report only overflows and the final summary");
 
     bool watch_raw = false;
     watch->add_flag("--raw", watch_raw,
                     "Report every event as the OS delivers it, without debouncing");
 
     std::uint64_t quiet_ms = 300;
-    watch->add_option("--quiet-period", quiet_ms,
-                      "Milliseconds of silence before an event is reported")
+    watch
+        ->add_option("--quiet-period", quiet_ms,
+                     "Milliseconds of silence before an event is reported")
         ->capture_default_str();
 
     // --- diff ---------------------------------------------------------------
-    auto* diff = app.add_subcommand(
-        "diff", "Compare two observations of a tree and report what changed");
+    auto* diff =
+        app.add_subcommand("diff", "Compare two observations of a tree and report what changed");
 
     std::string diff_before;
     diff->add_option("before", diff_before,
@@ -740,8 +720,7 @@ int main(int argc, char** argv) {
                    "Compare by size and timestamp only (faster, less reliable)");
 
     bool diff_no_renames = false;
-    diff->add_flag("--no-renames", diff_no_renames,
-                   "Report moves as a deletion and a creation");
+    diff->add_flag("--no-renames", diff_no_renames, "Report moves as a deletion and a creation");
 
     // --- ping ---------------------------------------------------------------
     auto* ping = app.add_subcommand("ping", "Check that a SyncBox server is reachable");
@@ -824,8 +803,8 @@ int main(int argc, char** argv) {
     download->add_flag("--json", download_json, "Emit the result as JSON on stdout");
 
     // --- sync -----------------------------------------------------------------
-    auto* sync = app.add_subcommand(
-        "sync", "Keep a local directory and a server sync root in step");
+    auto* sync =
+        app.add_subcommand("sync", "Keep a local directory and a server sync root in step");
 
     std::string sync_root;
     sync->add_option("directory", sync_root, "The local directory to synchronize")->required();
@@ -840,8 +819,7 @@ int main(int argc, char** argv) {
     sync->add_option("-p,--port", sync_port, "Server port")->capture_default_str();
 
     std::string sync_token = token_from_env;
-    sync->add_option("--token", sync_token,
-                     "Bearer access token (default: $SYNCBOX_ACCESS_TOKEN)");
+    sync->add_option("--token", sync_token, "Bearer access token (default: $SYNCBOX_ACCESS_TOKEN)");
 
     // The machine's own name is what a person will recognise in a conflict
     // copy's filename; a generic default tells them nothing.
@@ -889,15 +867,13 @@ int main(int argc, char** argv) {
     }
 
     if (*diff) {
-        return run_diff(diff_before, diff_after, diff_json, diff_no_hashes,
-                        diff_no_renames);
+        return run_diff(diff_before, diff_after, diff_json, diff_no_hashes, diff_no_renames);
     }
 
     if (*watch) {
         std::signal(SIGINT, handle_signal);
         std::signal(SIGTERM, handle_signal);
-        return run_watch(watch_root, watch_quiet, watch_raw,
-                         std::chrono::milliseconds{quiet_ms});
+        return run_watch(watch_root, watch_quiet, watch_raw, std::chrono::milliseconds{quiet_ms});
     }
 
     if (*scan) {

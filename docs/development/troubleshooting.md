@@ -503,6 +503,123 @@ pass, or it fails for the wrong reason.
 
 ---
 
+## The dashboard and its API
+
+### PostgreSQL: a unique index would not have matched a null
+
+Designed around rather than hit, and recorded because the failure would
+have been silent and the fix is not obvious.
+
+**The hazard.** `null = null` is null, not true, so a `UNIQUE` index treats
+every row with a null in its key as distinct from every other. The
+`sync_errors` deduplication key has three nullable columns, so a plain
+unique index would have failed in exactly the cases deduplication matters
+most: a device retrying a doomed pull -- which names no path -- would write
+one row per attempt, and nothing would look broken.
+
+**Fix.** `NULLS NOT DISTINCT` on the index (PostgreSQL 15+):
+
+```sql
+CREATE UNIQUE INDEX sync_errors_dedup_idx
+    ON sync_errors (user_id, device_id, sync_root_id, relative_path, operation, kind)
+    NULLS NOT DISTINCT
+    WHERE resolved_at IS NULL;
+```
+
+The upsert's `ON CONFLICT` must then repeat both the column list **and** the
+`WHERE resolved_at IS NULL` predicate. Without the predicate PostgreSQL
+cannot pick the partial index as the arbiter, and the insert fails with
+"no unique or exclusion constraint matching" instead of folding into the
+open row.
+
+Verified by `AnErrorWithNoPathDeduplicatesWithItself`, which would pass
+against a broken index only if the test used a path.
+
+### A keyset cursor that would have lost a second of history per page
+
+Also designed around rather than hit. Worth recording because it would have
+shown up only on busy accounts, and intermittently.
+
+**The hazard.** Every other timestamp that crosses this API is seconds
+(`models::UnixSeconds`), so a cursor carrying
+`extract(epoch from created_at)::bigint` would have been the consistent
+choice -- and wrong. The column stores microseconds; rebuilding the boundary
+from whole seconds rounds down, and `(created_at, ...) < (boundary, ...)`
+then excludes every row sharing that second, not just the ones already
+shown.
+
+**Fix.** Carry microseconds, and rebuild by integer arithmetic rather than
+`to_timestamp()`, which takes a double and reintroduces the rounding:
+
+```sql
+timestamptz 'epoch' + $3::bigint * interval '1 microsecond'
+```
+
+`PagingNeverSkipsAndNeverRepeats` walks nine events across two sync roots in
+pages of two and compares the whole sequence, which is what catches this;
+asserting only on counts would not.
+
+### nlohmann::json: iterating a temporary returned by value
+
+**Symptom.** `json.exception.type_error.305` in a test, on a loop that looked
+correct.
+
+**Cause.** `Response::json()` returns `std::optional<json>` **by value**.
+Writing `for (const auto& x : (*response->json())["files"])` destroys the
+temporary at the end of the full expression, and the loop walks freed
+memory.
+
+**Fix.** Bind first: `const auto body = response->json();` then iterate
+`(*body)["files"]`.
+
+Hit once, while writing the M6 feed tests. Listed under the dashboard
+because that is where the rule was applied deliberately: every test here
+binds the body first, and the habit is worth keeping -- the broken form
+compiles, and whether it crashes depends on the allocator.
+
+### CORS: failures need the headers too
+
+**The hazard.** It is natural to add CORS headers alongside a successful
+response and stop there. A cross-origin response the browser cannot read is
+indistinguishable from one that never arrived, so an expired session would
+have surfaced in the dashboard as an unexplained connection failure rather
+than a sign-in prompt.
+
+**Fix.** `apply_cors` runs on every response, failures included, and the
+request headers are copied out of the Beast request *before* the branch that
+rejects a bad method or malformed target -- otherwise those two paths have no
+Origin to match against. `Vary: Origin` goes on every response that consulted
+the Origin header, so a shared cache cannot serve one origin's response to
+another.
+
+In development none of this is exercised: the Vite dev server proxies `/api`,
+so the browser sees one origin. `--allow-origin` is only for pointing the app
+at a server the proxy cannot front.
+
+Seven `CorsTest` cases cover it, including an exact-match test
+(`http://localhost:5173.evil.test` must not pass) and one asserting a 404
+still carries the headers.
+
+### `syncbox-server`: global options go before the subcommand
+
+Not a bug. `syncbox-server migrate --database-url ...` fails with "the
+following arguments were not expected"; the URL and `--migrations` are global
+options, so they precede the subcommand:
+
+```powershell
+syncbox-server --database-url $env:DATABASE_URL --migrations .\migrations migrate
+```
+
+### Last-seen can be older than a device's own activity
+
+Not a bug, but it reads like one on the devices page. `last_seen_at` is
+stamped when a device refreshes its token, not on every sync, so a machine
+synchronizing steadily with a valid access token shows an older last-seen
+than the activity feed. Recorded in ADR-017 as an accepted gap; the activity
+page is the accurate answer to "is this machine working".
+
+---
+
 ## Watch list
 
 Not yet hit, but likely. Recorded so the diagnosis is cheap if they appear.

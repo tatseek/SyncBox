@@ -3,11 +3,13 @@
 A cross-platform file synchronization system built with C++20. SyncBox keeps a
 selected directory consistent across multiple devices through a central server.
 
-**Status:** early development — milestones M1–M6 complete. Two directories on
-two machines now stay in step through the server: creates, edits, deletes and
+**Status:** early development — milestones M1–M7 complete. Two directories on
+two machines stay in step through the server: creates, edits, deletes and
 renames travel both ways, concurrent edits keep both sides, and work in flight
-survives a restart. What is missing is live push (the `/events` WebSocket), the
-dashboard, and platform support beyond Windows.
+survives a restart. A web dashboard shows the account that synchronizing
+produces — storage, files, version history, devices, activity and errors — and
+can restore an old version. What is missing is live push (the `/events`
+WebSocket), Docker and CI, and platform support beyond Windows.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -42,9 +44,15 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Sync engine (pull, reconcile, push) | working — see "Synchronizing a directory" |
 | `syncbox-client sync` | working |
 | Conflict handling (preserve both copies) | working |
-| Live push (`/events` WebSocket), dashboard | not started |
+| Dashboard API (overview, activity, errors) | working — paged, deduplicated, per-account |
+| Version restore (`POST /files/{id}/restore`) | working — appends; never rewinds |
+| CORS (explicit origin allowlist) | working — off unless `--allow-origin` says otherwise |
+| Web dashboard (React 19 + TypeScript + Tailwind 4) | working — see [dashboard/](dashboard/) |
+| Client reporting its own errors to the server | endpoint and page ready; engine still only logs |
+| Live push (`/events` WebSocket) | not started |
+| Docker, CI, benchmarks, release packaging | not started |
 | Unit tests (GoogleTest) | 327 passing |
-| Integration tests (sockets + PostgreSQL) | 176 passing |
+| Integration tests (sockets + PostgreSQL) | 222 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -324,6 +332,59 @@ edit is ever discarded in the name of convergence. Pass `--fail-on-conflict` to
 park the change instead and decide by hand. See
 [ADR-016](docs/decisions/ADR-016-client-sync-engine.md).
 
+### Watching an account in the browser
+
+The dashboard is a supporting interface, not a second client: it observes and
+can restore, but folder watching and synchronizing stay in `syncbox-client`
+(spec 20).
+
+With the server running, in a second shell:
+
+```powershell
+cd dashboard
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173>. The dev server proxies `/api` to the C++ server
+on port 8080, so the browser sees one origin and no CORS is involved. Point it
+elsewhere with `$env:SYNCBOX_API`.
+
+Signing in registers the browser as a device named `dashboard`, because the
+server has no notion of a caller that is not a device. It appears on the
+devices page alongside your computers and is revoked the same way.
+
+Seven pages: sign-in, an overview, files, version history, activity, devices,
+and settings. Three of them do more than report:
+
+- **Version history** can restore an old version. This *appends* a new
+  version carrying the old content; nothing is deleted, the versions in
+  between stay, and no bytes transfer, because the content is already stored.
+  Every device picks it up as an ordinary update. Restoring is therefore
+  itself undoable.
+- **Devices** can revoke one, burning its refresh-token chain. It cannot get
+  a new access token and the one it holds expires within minutes. Files it
+  already synchronized stay on that machine.
+- **Settings** lists failures clients have reported, deduplicated while open
+  so one stuck file cannot bury the rest, and can dismiss them.
+
+The overview reports stored bytes and logical bytes separately, which is the
+only place deduplication is visible: identical content is stored once per
+account however many files or versions point at it.
+
+Serving the dashboard from an origin the proxy cannot front needs the server
+told which origin to trust:
+
+```powershell
+syncbox-server --allow-origin http://localhost:5173
+```
+
+The flag is repeatable, matched exactly, and never accepts `*`. Without it no
+`Access-Control-Allow-Origin` is sent at all and the browser blocks every
+call — the safe default, since the API answers with an account's whole file
+index. See [ADR-017](docs/decisions/ADR-017-dashboard-and-observability.md)
+and [dashboard/README.md](dashboard/README.md).
+
 ### Checking a server from the client
 
 ```powershell
@@ -354,7 +415,7 @@ SHA-256 of everything adds 2.2 s at ~142 MiB/s. Full method and caveats in
 client/     C++ client: scanning, watching, hashing, local state, sync decisions
 server/     C++ server: auth, metadata, transfer coordination, versioning, events
 shared/     Code used by both: protocol types, models, utilities
-dashboard/  React + TypeScript management UI
+dashboard/  React + TypeScript dashboard (Vite, Tailwind)
 migrations/ PostgreSQL schema migrations
 tests/      unit / integration / system suites
 docker/     Dockerfiles and Compose configuration

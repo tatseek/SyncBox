@@ -41,16 +41,79 @@ jobs:
       - name: Build
         run: cmake --build --preset windows-release
 
-      - name: Test
-        run: ctest --preset windows-debug --output-on-failure
-        continue-on-error: false
+      # The preset must match the one configured and built above. Testing a
+      # preset that was never configured fails with "could not find
+      # CMakeCache.txt", which looks like a broken test run rather than a
+      # workflow asking for the wrong build directory.
+      #
+      # Unit and integration are run as separate steps, rather than one
+      # `ctest` over everything, so the log distinguishes what ran from what
+      # could not. ctest counts a skipped test as passed, so a single run
+      # reports "100% tests passed out of 549" while a third of them never
+      # executed -- a green tick that overstates its own coverage.
+      - name: Unit tests
+        run: ctest --preset windows-release -L unit --output-on-failure
+
+      - name: Integration tests
+        run: ctest --preset windows-release -L integration --output-on-failure
+
+      # Everything that needs PostgreSQL skips itself when
+      # SYNCBOX_TEST_DATABASE_URL is unset, which it is here. The count goes
+      # in the job summary so the gap is a number someone can see, not a
+      # footnote in a workflow file.
+      - name: Report database-backed coverage
+        if: always()
+        shell: pwsh
+        run: |
+          $output = ctest --preset windows-release 2>&1 | Out-String
+          $skipped = ([regex]::Matches($output, '\(Skipped\)')).Count
+          $total = 0
+          if ($output -match 'out of (\d+)') { $total = [int]$Matches[1] }
+          $ran = $total - $skipped
+
+          $line = "**$ran of $total tests executed.** $skipped were skipped: they need " +
+                  "PostgreSQL, and ``SYNCBOX_TEST_DATABASE_URL`` is not set in CI. " +
+                  "The full suite runs locally against a real database before every commit."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $line
+          Write-Host "::notice::$ran of $total tests executed; $skipped skipped (no database)"
+
+  dashboard:
+    name: Dashboard (type-check and build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install
+        working-directory: dashboard
+        run: npm ci
+
+      # `npm run build` runs tsc first, so this covers both type errors and
+      # anything that only breaks when Vite bundles it.
+      - name: Type-check and build
+        working-directory: dashboard
+        run: npm run build
 
   format:
     name: Formatting
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Pinned. clang-format's output changes between releases, so an
+      # unpinned check starts failing on files nobody has touched, on a day
+      # nobody changed anything. The version here is the one the style was
+      # applied with; raising it means reformatting in the same commit.
+      - name: Install clang-format
+        run: pip install --disable-pip-version-check clang-format==19.1.5
+
+      # git ls-files rather than find: it respects .gitignore, so a stray
+      # build directory or a vendored dependency cannot fail the job.
       - name: Check C++ formatting
         run: |
-          find client server shared tests -name '*.cpp' -o -name '*.hpp' \
-            | xargs clang-format --dry-run --Werror
+          git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run --Werror

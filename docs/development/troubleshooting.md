@@ -369,64 +369,102 @@ unanchored.
 
 ---
 
-### CI: red on both jobs since M1
+### CI: red on both jobs from M1 until M7
 
-**Date:** 2026-12-28 · **Status:** open — not yet fixed
+**Date:** 2026-12-28, fixed 2026-12-30 · **Status:** resolved
 
-**Symptom**
+Every run of `.github/workflows/ci.yml` failed from `af1f93f` until the fix.
+Both jobs failed, for three unrelated reasons, and the red was constant long
+enough to stop being informative.
 
-Every run of `.github/workflows/ci.yml` has failed since
-`af1f93f` (M1). Both jobs fail, for unrelated reasons, and the red has been
-constant long enough to stop being informative.
-
-**Cause 1 — build job: warning-as-error that does not reproduce locally**
+**Cause 1 — C4864, a warning the local toolset does not have**
 
 ```
-server/src/db/repo_content.cpp(35): error C2220: the following warning is
-treated as an error
+server/src/db/repo_content.cpp(35): error C2220: the following warning is treated as an error
+server/src/db/repo_content.cpp(35): warning C4864: expected 'template' keyword before dependent template name
 ```
 
-The same files build clean locally under MSVC 19.44 with `/W4 /WX`.
-`windows-latest` ships a newer toolset, which diagnoses something ours does
-not. The warning text is not in the captured log, so the first step is to
-reproduce it rather than guess.
+Not a toolchain quirk to be suppressed: the code was wrong, and the newer
+compiler on `windows-latest` is right. Inside
 
-**Cause 2 — formatting job**
+```cpp
+template <typename Row>
+models::FileRecord read_file(const Row& row) {
+    file.id = row[0].as<std::string>();   // row[0] has a dependent type
+```
 
-`clang-format --dry-run --Werror` rejects **85 of 105** files, including ones
-written in M1 that have never been reformatted. The project has a
-`.clang-format` but nothing has ever been run against it, so the job has never
-passed. This is not an M5 regression; it is a gate that was added and never
-satisfied.
+`row[0]` depends on `Row`, so `as` is a dependent template name and the
+standard requires `row[0].template as<std::string>()`. MSVC 19.44 accepts the
+short form silently and has no C4864 at all, so `/w14864` does not reproduce
+it locally -- the warning simply does not exist in that toolset.
 
-**Cause 3 — test step runs a preset the job never configured**
+Fixed at 38 sites across `repo_content.cpp`, `repo_identity.cpp` and
+`repo_sync.cpp`. `repo_transfer.cpp` and `repo_insight.cpp` were already
+written the correct way, which is why the error named only the other three.
+
+The general rule, worth remembering because the wrong form compiles on MSVC:
+**inside a template, a member template call on a dependent object needs
+`.template`.**
+
+**Cause 2 — formatting had never been run**
+
+`clang-format --dry-run --Werror` rejected 103 of 125 files. The repository
+had a `.clang-format` and a CI job enforcing it, but nothing had ever been run
+against it, so the job had never once passed.
+
+Fixing it meant deciding what the style actually is, because Google's defaults
+fight two habits the code uses deliberately:
+
+| Conflict | Resolution |
+|---|---|
+| `case X: return "y";` on one line, aligned into a table | `AllowShortCaseLabelsOnASingleLine: true`. The one-line form is kept; the manual column alignment is lost, because clang-format has no option to preserve it. Accepted -- the formatter is the authority, and the table still reads as one. |
+| `IncludeBlocks: Regroup` interleaving `<spdlog/spdlog.h>` with `<algorithm>` | Explicit `IncludeCategories`: standard library, then third-party, then `"syncbox/..."`. Without them every angled include lands in one block. |
+| `public:` moved from column 0 to column 2 | `AccessModifierOffset: -4`, matching how every header was written. The previous `-2` was inherited from Google's 2-space indent and had never been reconciled with this project's 4. |
+
+Then `clang-format -i $(git ls-files '*.cpp' '*.hpp')`: 100 files, net 229
+lines shorter.
+
+**Cause 3 — the test step ran a preset the job never configured**
 
 ```yaml
 - run: cmake --preset windows-release
 - run: cmake --build --preset windows-release
-- run: ctest --preset windows-debug      # configured release, tests debug
+- run: ctest --preset windows-debug      # configured release, tested debug
 ```
 
-`CMakePresets.json` defines only a `windows-debug` *test* preset, so the
-release build cannot be tested through a preset at all. Locally the release
-suite is run with `ctest` from inside `build/windows-release`.
+`CMakePresets.json` had no `windows-release` *test* preset, so the release
+build could not be tested through a preset at all. Added one; CI now tests
+what it built, and `ctest --preset windows-release` works locally too.
 
-**Why it is not fixed here**
+**What CI still does not cover, and why that is now visible**
 
-Three separate changes, and the largest of them — reformatting 85 files —
-would touch most of the codebase and bury the diff of whatever feature it
-rode in with. Worth doing deliberately, on its own branch, before M6 lands.
+164 of 549 tests need PostgreSQL and skip themselves without
+`SYNCBOX_TEST_DATABASE_URL`, which CI does not set. The trap is that **ctest
+counts a skipped test as passed**: a single `ctest` run reports
 
-**Local verification used instead, meanwhile**
+```
+100% tests passed out of 549
+```
+
+while a third of them never executed. So the workflow runs `-L unit` and
+`-L integration` as separate steps and writes the real numbers to the job
+summary. The tick is honest about what is behind it.
+
+Getting a database into CI is not cheap. Windows runners cannot run Linux
+service containers, and a Linux job would need the client to build there
+first -- `windows_file_watcher.cpp` is compiled unconditionally, so that is
+the cross-platform watcher work, not a CI change.
+
+**Local verification remains the real gate**
 
 ```powershell
 . .\scripts\dev-shell.ps1
 cmake --build --preset windows-debug;   ctest --preset windows-debug
-cmake --build --preset windows-release; cd build\windows-release; ctest
+cmake --build --preset windows-release; ctest --preset windows-release
 ```
 
-Both configurations must pass before a commit. That is what has actually been
-gating the work; CI has not been.
+Both configurations, with `SYNCBOX_TEST_DATABASE_URL` set, before every
+commit. CI is a second opinion, not the first.
 
 ---
 

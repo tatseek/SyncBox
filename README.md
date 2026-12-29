@@ -9,7 +9,8 @@ renames travel both ways, concurrent edits keep both sides, and work in flight
 survives a restart. A web dashboard shows the account that synchronizing
 produces — storage, files, version history, devices, activity and errors — and
 can restore an old version. What is missing is live push (the `/events`
-WebSocket), Docker and CI, and platform support beyond Windows.
+WebSocket), Docker, benchmarks and release packaging, and platform support
+beyond Windows.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -50,7 +51,8 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Web dashboard (React 19 + TypeScript + Tailwind 4) | working — see [dashboard/](dashboard/) |
 | Client reporting its own errors to the server | endpoint and page ready; engine still only logs |
 | Live push (`/events` WebSocket) | not started |
-| Docker, CI, benchmarks, release packaging | not started |
+| CI (build, test, dashboard, formatting) | green — 385 of 549 tests run there; the rest need PostgreSQL |
+| Docker, benchmarks, release packaging | not started |
 | Unit tests (GoogleTest) | 327 passing |
 | Integration tests (sockets + PostgreSQL) | 222 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
@@ -73,6 +75,15 @@ added milestone by milestone and this README is updated to match.
 cmake --preset windows-debug      # first run also builds vcpkg dependencies
 cmake --build --preset windows-debug
 ctest --preset windows-debug
+```
+
+Swap `windows-debug` for `windows-release` to build and test the optimised
+configuration, which is the one CI builds. Both must pass before a commit.
+
+Formatting is enforced, so run it before pushing:
+
+```powershell
+clang-format -i $(git ls-files '*.cpp' '*.hpp')
 ```
 
 Database tests skip unless a server is configured:

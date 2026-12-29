@@ -97,6 +97,16 @@
       }
     },
     {
+      "name": "windows-release",
+      "configurePreset": "windows-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
       "name": "linux-debug",
       "configurePreset": "linux-debug",
       "output": {

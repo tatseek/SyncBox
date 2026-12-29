@@ -57,6 +57,54 @@ std::string make_request_id() {
     return std::string{buffer, static_cast<std::size_t>(written < 0 ? 0 : written)};
 }
 
+/// Adds the CORS headers, when the request came from an allowed origin.
+///
+/// Applied to every response, including failures: a 401 the browser cannot
+/// read is a 401 the dashboard cannot report, and the user is left looking
+/// at a network error instead of "your session expired".
+///
+/// `Vary: Origin` is not optional here. The same URL answers differently
+/// depending on the Origin header, and a cache that does not know that will
+/// serve one origin's response to another.
+void apply_cors(const Request& request, Response& response,
+                const std::vector<std::string>& allowed) {
+    if (allowed.empty()) return;
+
+    const auto origin = request.headers.find("Origin");
+    if (origin == request.headers.end()) return;
+
+    response.with_header("Vary", "Origin");
+    if (std::find(allowed.begin(), allowed.end(), origin->second) == allowed.end()) {
+        // No Allow-Origin header: the browser blocks the read. Returning an
+        // error instead would tell a page scanning for misconfigured hosts
+        // the difference between "not allowed" and "no such server".
+        return;
+    }
+
+    response.with_header("Access-Control-Allow-Origin", origin->second);
+
+    // So the dashboard can quote the id from a failure in a bug report.
+    response.with_header("Access-Control-Expose-Headers", "X-Request-Id");
+
+    if (request.method != Method::Options) return;
+
+    // Preflight. The router has already answered OPTIONS with an Allow
+    // header naming the methods this path takes, so the allowed methods are
+    // the route table's answer rather than a second list that could drift
+    // out of step with it.
+    const auto allow = response.headers.find("Allow");
+    if (allow != response.headers.end()) {
+        response.with_header("Access-Control-Allow-Methods", allow->second);
+    }
+    response.with_header("Access-Control-Allow-Headers",
+                         "Authorization, Content-Type, Idempotency-Key, If-Match");
+
+    // Ten minutes. Long enough that paging through a file list does not
+    // preflight every request, short enough that changing the allowlist
+    // takes effect while someone is still watching.
+    response.with_header("Access-Control-Max-Age", "600");
+}
+
 std::string server_header() {
     return "SyncBox/" + std::string{syncbox::version::semantic()};
 }
@@ -186,6 +234,15 @@ private:
         const auto method = method_from_string(std::string{beast_request.method_string()});
         const auto target = parse_target(request.target);
 
+        // Copied before the dispatch branch rather than inside it, so that a
+        // request rejected for a bad method or a malformed target still
+        // carries its Origin and can be given CORS headers. Otherwise the
+        // browser reports those two as opaque network failures.
+        for (const auto& field : beast_request) {
+            request.headers[std::string{field.name_string()}] = std::string{field.value()};
+        }
+        if (method) request.method = *method;
+
         Response response = [&]() -> Response {
             if (!method) {
                 return not_implemented("Unsupported method " +
@@ -196,16 +253,14 @@ private:
                 return bad_request("Malformed request target").to_response(request.request_id);
             }
 
-            request.method = *method;
             request.path = target->path;
             request.query = target->query;
-            for (const auto& field : beast_request) {
-                request.headers[std::string{field.name_string()}] = std::string{field.value()};
-            }
             request.body = std::move(beast_request.body());
 
             return state_->router->dispatch(request);
         }();
+
+        apply_cors(request, response, state_->config.allowed_origins);
 
         const auto elapsed = std::chrono::steady_clock::now() - started;
         const double ms =

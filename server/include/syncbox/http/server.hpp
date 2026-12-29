@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "syncbox/http/router.hpp"
 #include "syncbox/utilities/expected.hpp"
@@ -46,6 +47,20 @@ struct ServerConfig {
 
     /// How long stop() waits for in-flight requests before dropping them.
     std::chrono::seconds shutdown_grace{5};
+
+    /// Browser origins allowed to call the API cross-origin, matched
+    /// exactly: "http://localhost:5173".
+    ///
+    /// Empty by default, which means no `Access-Control-Allow-Origin` is
+    /// ever sent and only a page served from this origin can call the API.
+    /// That is the safe default and the production one: the dashboard is
+    /// meant to be served by the same origin as the API, and this list
+    /// exists for development, where it runs on Vite's port instead.
+    ///
+    /// An allowlist rather than a reflect-anything switch, and never `*`:
+    /// the API answers with an account's whole file index, so the set of
+    /// pages that may read it has to be named rather than guessed.
+    std::vector<std::string> allowed_origins;
 };
 
 /// A running HTTP server. Movable by pointer only; start() is not reentrant.

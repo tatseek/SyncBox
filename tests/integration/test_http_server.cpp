@@ -57,9 +57,12 @@ public:
     TestConnection(const TestConnection&) = delete;
     TestConnection& operator=(const TestConnection&) = delete;
 
+    using ExtraHeaders = std::vector<std::pair<std::string, std::string>>;
+
     bhttp::response<bhttp::string_body> send(bhttp::verb method, const std::string& target,
                                              const std::string& body = {},
-                                             bool keep_alive = true) {
+                                             bool keep_alive = true,
+                                             const ExtraHeaders& extra = {}) {
         // A response to HEAD carries a Content-Length describing the entity
         // but no body. A parser that is not told this waits for bytes that
         // never arrive, so the client, not the server, is what hangs.
@@ -67,6 +70,7 @@ public:
         bhttp::request<bhttp::string_body> request{method, target, 11};
         request.set(bhttp::field::host, "127.0.0.1");
         request.keep_alive(keep_alive);
+        for (const auto& [name, value] : extra) request.set(name, value);
         if (!body.empty()) {
             request.body() = body;
             request.set(bhttp::field::content_type, "application/json");
@@ -422,4 +426,133 @@ TEST(HttpServerLifecycle, PortIsReleasedAfterStop) {
     const auto started = again.start();
     EXPECT_TRUE(started.has_value()) << started.error();
     again.stop();
+}
+
+// --- CORS -------------------------------------------------------------------
+//
+// The dashboard is served from its own origin in development, so these
+// headers are the difference between a working dev setup and a browser
+// refusing every request. They are also the one place a mistake hands an
+// arbitrary page the right to read an account's whole file index, so the
+// allowlist is tested from both sides.
+
+namespace {
+
+/// A server that trusts exactly one browser origin.
+class CorsTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        router_ = std::make_shared<Router>();
+        syncbox::routes::register_meta_routes(*router_);
+        router_->post("/echo", [](const Request& r) { return Response::text(200, r.body); });
+
+        ServerConfig config;
+        config.port = 0;
+        config.threads = 2;
+        config.shutdown_grace = std::chrono::seconds(3);
+        config.allowed_origins = {"http://localhost:5173"};
+
+        server_ = std::make_unique<HttpServer>(config, router_);
+        const auto started = server_->start();
+        ASSERT_TRUE(started.has_value()) << started.error();
+    }
+
+    void TearDown() override {
+        if (server_) server_->stop();
+    }
+
+    std::uint16_t port() const { return server_->local_port(); }
+
+    std::shared_ptr<Router> router_;
+    std::unique_ptr<HttpServer> server_;
+};
+
+}  // namespace
+
+TEST_F(CorsTest, AnAllowedOriginIsEchoedBack) {
+    TestConnection connection{port()};
+    const auto response = connection.send(bhttp::verb::get, "/healthz", {}, true,
+                                          {{"Origin", "http://localhost:5173"}});
+
+    EXPECT_EQ(response.result_int(), 200);
+    EXPECT_EQ(response["Access-Control-Allow-Origin"], "http://localhost:5173");
+
+    // Without this a shared cache can serve one origin's response, headers
+    // and all, to a page from another.
+    EXPECT_EQ(response["Vary"], "Origin");
+}
+
+TEST_F(CorsTest, AnUnknownOriginGetsNoAllowHeader) {
+    TestConnection connection{port()};
+    const auto response = connection.send(bhttp::verb::get, "/healthz", {}, true,
+                                          {{"Origin", "http://evil.example"}});
+
+    // The request still succeeds -- the browser, not the server, is what
+    // enforces this -- but with no Allow-Origin the page cannot read it.
+    EXPECT_EQ(response.result_int(), 200);
+    EXPECT_TRUE(response["Access-Control-Allow-Origin"].empty());
+}
+
+TEST_F(CorsTest, TheOriginIsMatchedExactlyAndNotByPrefix) {
+    TestConnection connection{port()};
+
+    // A prefix or suffix match would let `http://localhost:5173.evil.test`
+    // through, which is a domain an attacker can simply register.
+    const auto response = connection.send(bhttp::verb::get, "/healthz", {}, true,
+                                          {{"Origin", "http://localhost:5173.evil.test"}});
+    EXPECT_TRUE(response["Access-Control-Allow-Origin"].empty());
+}
+
+TEST_F(CorsTest, APreflightNamesTheMethodsAndHeadersTheRouteTakes) {
+    TestConnection connection{port()};
+    const auto response =
+        connection.send(bhttp::verb::options, "/echo", {}, true,
+                        {{"Origin", "http://localhost:5173"},
+                         {"Access-Control-Request-Method", "POST"}});
+
+    EXPECT_EQ(response.result_int(), 204);
+    EXPECT_EQ(response["Access-Control-Allow-Origin"], "http://localhost:5173");
+
+    // Taken from the router's own Allow header, so the two cannot drift.
+    EXPECT_EQ(response["Access-Control-Allow-Methods"], response["Allow"]);
+    EXPECT_NE(response["Access-Control-Allow-Methods"].find("POST"), std::string_view::npos);
+
+    // Without Authorization on this list every authenticated request from
+    // the dashboard fails preflight.
+    EXPECT_NE(response["Access-Control-Allow-Headers"].find("Authorization"),
+              std::string_view::npos);
+    EXPECT_FALSE(response["Access-Control-Max-Age"].empty());
+}
+
+TEST_F(CorsTest, AFailureIsStillReadableByThePage) {
+    TestConnection connection{port()};
+    const auto response = connection.send(bhttp::verb::get, "/no/such/route", {}, true,
+                                          {{"Origin", "http://localhost:5173"}});
+
+    // A 404 the browser blocks is a 404 the dashboard cannot report, and
+    // the user sees an unexplained network error instead.
+    EXPECT_EQ(response.result_int(), 404);
+    EXPECT_EQ(response["Access-Control-Allow-Origin"], "http://localhost:5173");
+}
+
+TEST_F(CorsTest, TheRequestIdIsExposedToThePage) {
+    TestConnection connection{port()};
+    const auto response = connection.send(bhttp::verb::get, "/healthz", {}, true,
+                                          {{"Origin", "http://localhost:5173"}});
+
+    // A cross-origin page can read only a handful of headers unless they
+    // are listed here, and the request id is what a bug report quotes.
+    EXPECT_NE(response["Access-Control-Expose-Headers"].find("X-Request-Id"),
+              std::string_view::npos);
+}
+
+TEST_F(CorsTest, ARequestWithNoOriginIsUntouched) {
+    TestConnection connection{port()};
+    const auto response = connection.send(bhttp::verb::get, "/healthz");
+
+    // The C++ client sends no Origin. Adding CORS headers to its responses
+    // would be noise, and `Vary: Origin` would needlessly fragment caches.
+    EXPECT_EQ(response.result_int(), 200);
+    EXPECT_TRUE(response["Access-Control-Allow-Origin"].empty());
+    EXPECT_TRUE(response["Vary"].empty());
 }

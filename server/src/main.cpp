@@ -81,6 +81,11 @@ int main(int argc, char** argv) {
     app.add_option("-b,--bind", http_config.bind_address,
                    "Address to bind; loopback by default, widen deliberately")
         ->capture_default_str();
+    app.add_option("--allow-origin", http_config.allowed_origins,
+                   "Browser origin allowed to call the API cross-origin; repeatable. "
+                   "Needed only when the dashboard is served from somewhere else, as it is "
+                   "in development")
+        ->take_all();
     app.add_option("-t,--threads", http_config.threads, "Worker threads (0 = hardware concurrency)")
         ->capture_default_str();
     app.add_option("--database-url", database_url,

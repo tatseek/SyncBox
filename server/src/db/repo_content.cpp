@@ -32,16 +32,16 @@ DbResult<std::pair<std::string, std::string>> both_path_forms(std::string_view r
 template <typename Row>
 models::FileRecord read_file(const Row& row) {
     models::FileRecord file;
-    file.id = row[0].as<std::string>();
-    file.sync_root_id = row[1].as<std::string>();
-    if (!row[2].is_null()) file.parent_id = row[2].as<std::string>();
-    file.relative_path = row[3].as<std::string>();
-    file.relative_path_normalized = row[4].as<std::string>();
+    file.id = row[0].template as<std::string>();
+    file.sync_root_id = row[1].template as<std::string>();
+    if (!row[2].is_null()) file.parent_id = row[2].template as<std::string>();
+    file.relative_path = row[3].template as<std::string>();
+    file.relative_path_normalized = row[4].template as<std::string>();
     file.entry_type =
-        models::entry_type_from_string(row[5].as<std::string>()).value_or(models::EntryType::File);
-    if (!row[6].is_null()) file.current_version_id = row[6].as<std::string>();
-    file.path_generation = row[7].as<std::int64_t>();
-    file.is_deleted = row[8].as<bool>();
+        models::entry_type_from_string(row[5].template as<std::string>()).value_or(models::EntryType::File);
+    if (!row[6].is_null()) file.current_version_id = row[6].template as<std::string>();
+    file.path_generation = row[7].template as<std::int64_t>();
+    file.is_deleted = row[8].template as<bool>();
     return file;
 }
 
@@ -52,15 +52,15 @@ constexpr const char* kFileColumns =
 template <typename Row>
 models::FileVersion read_version(const Row& row) {
     models::FileVersion version;
-    version.id = row[0].as<std::string>();
-    version.file_id = row[1].as<std::string>();
-    version.version_number = row[2].as<std::int64_t>();
-    version.user_id = row[3].as<std::string>();
-    version.content_hash = row[4].as<std::string>();
-    version.size_bytes = row[5].as<std::int64_t>();
-    if (!row[6].is_null()) version.created_by_device_id = row[6].as<std::string>();
-    if (!row[7].is_null()) version.base_version_id = row[7].as<std::string>();
-    version.created_at = row[8].is_null() ? 0 : row[8].as<models::UnixSeconds>();
+    version.id = row[0].template as<std::string>();
+    version.file_id = row[1].template as<std::string>();
+    version.version_number = row[2].template as<std::int64_t>();
+    version.user_id = row[3].template as<std::string>();
+    version.content_hash = row[4].template as<std::string>();
+    version.size_bytes = row[5].template as<std::int64_t>();
+    if (!row[6].is_null()) version.created_by_device_id = row[6].template as<std::string>();
+    if (!row[7].is_null()) version.base_version_id = row[7].template as<std::string>();
+    version.created_at = row[8].is_null() ? 0 : row[8].template as<models::UnixSeconds>();
     return version;
 }
 

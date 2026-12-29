@@ -18,28 +18,28 @@ DbError from_sql(const pqxx::sql_error& e) {
 
 template <typename Field>
 models::UnixSeconds to_unix(const Field& field) {
-    return field.is_null() ? 0 : field.as<models::UnixSeconds>();
+    return field.is_null() ? 0 : field.template as<models::UnixSeconds>();
 }
 
 template <typename Field>
 std::optional<models::UnixSeconds> to_optional_unix(const Field& field) {
     if (field.is_null()) return std::nullopt;
-    return field.as<models::UnixSeconds>();
+    return field.template as<models::UnixSeconds>();
 }
 
 template <typename Field>
 std::optional<std::string> to_optional_string(const Field& field) {
     if (field.is_null()) return std::nullopt;
-    return field.as<std::string>();
+    return field.template as<std::string>();
 }
 
 template <typename Row>
 models::User read_user(const Row& row) {
     models::User user;
-    user.id = row[0].as<std::string>();
-    user.email = row[1].as<std::string>();
-    user.email_folded = row[2].as<std::string>();
-    user.password_hash = row[3].as<std::string>();
+    user.id = row[0].template as<std::string>();
+    user.email = row[1].template as<std::string>();
+    user.email_folded = row[2].template as<std::string>();
+    user.password_hash = row[3].template as<std::string>();
     user.created_at = to_unix(row[4]);
     return user;
 }
@@ -50,10 +50,10 @@ constexpr const char* kUserColumns =
 template <typename Row>
 models::Device read_device(const Row& row) {
     models::Device device;
-    device.id = row[0].as<std::string>();
-    device.user_id = row[1].as<std::string>();
-    device.device_name = row[2].as<std::string>();
-    device.platform = row[3].as<std::string>();
+    device.id = row[0].template as<std::string>();
+    device.user_id = row[1].template as<std::string>();
+    device.device_name = row[2].template as<std::string>();
+    device.platform = row[3].template as<std::string>();
     device.last_seen_at = to_optional_unix(row[4]);
     device.revoked_at = to_optional_unix(row[5]);
     device.created_at = to_unix(row[6]);
@@ -69,10 +69,10 @@ constexpr const char* kDeviceColumns =
 template <typename Row>
 models::RefreshToken read_token(const Row& row) {
     models::RefreshToken token;
-    token.id = row[0].as<std::string>();
-    token.user_id = row[1].as<std::string>();
-    token.device_id = row[2].as<std::string>();
-    token.token_hash = row[3].as<std::string>();
+    token.id = row[0].template as<std::string>();
+    token.user_id = row[1].template as<std::string>();
+    token.device_id = row[2].template as<std::string>();
+    token.token_hash = row[3].template as<std::string>();
     token.issued_at = to_unix(row[4]);
     token.expires_at = to_unix(row[5]);
     token.revoked_at = to_optional_unix(row[6]);

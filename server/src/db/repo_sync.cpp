@@ -17,11 +17,11 @@ DbError from_sql(const pqxx::sql_error& e) {
 template <typename Row>
 models::SyncRoot read_root(const Row& row) {
     models::SyncRoot root;
-    root.id = row[0].as<std::string>();
-    root.user_id = row[1].as<std::string>();
-    root.name = row[2].as<std::string>();
-    root.event_counter = row[3].as<std::int64_t>();
-    root.created_at = row[4].is_null() ? 0 : row[4].as<models::UnixSeconds>();
+    root.id = row[0].template as<std::string>();
+    root.user_id = row[1].template as<std::string>();
+    root.name = row[2].template as<std::string>();
+    root.event_counter = row[3].template as<std::int64_t>();
+    root.created_at = row[4].is_null() ? 0 : row[4].template as<models::UnixSeconds>();
     return root;
 }
 

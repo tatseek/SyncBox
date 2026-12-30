@@ -199,8 +199,12 @@ private:
         // stream is desynchronised afterwards, so the connection cannot be
         // reused: reply, then close. Comparing the category catches every
         // bad_method / bad_target / bad_version / bad_field variant at once.
-        static const auto& parse_category =
-            bhttp::make_error_code(bhttp::error::bad_method).category();
+        // The error_code is held, not just its category. category() hands
+        // back a reference to a static singleton and is safe either way, but
+        // GCC cannot see that through a temporary and reports a dangling
+        // reference; keeping the code alive costs nothing and says so.
+        static const auto parse_error = bhttp::make_error_code(bhttp::error::bad_method);
+        static const auto& parse_category = parse_error.category();
         if (ec.category() == parse_category) {
             spdlog::debug("rejecting malformed request: {}", ec.message());
             keep_alive_ = false;

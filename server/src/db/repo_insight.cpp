@@ -308,7 +308,11 @@ DbResult<ActivityPage> activity(pqxx::work& tx, std::string_view user_id,
         // One row more than asked for: whether there is another page is then
         // a fact, not the guess that a full page implies one -- which is
         // wrong exactly when the last page is full.
-        const bool has_more = result.size() > static_cast<std::size_t>(bounded);
+        // Both sides cast explicitly: pqxx::result::size_type is signed on
+        // some platforms and unsigned on others, so an implicit comparison
+        // is a warning on exactly one of them.
+        const bool has_more =
+            static_cast<std::size_t>(result.size()) > static_cast<std::size_t>(bounded);
 
         ActivityPage page;
         page.entries.reserve(static_cast<std::size_t>(bounded));

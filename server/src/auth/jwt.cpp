@@ -109,9 +109,13 @@ std::optional<std::string> base64url_decode(std::string_view text) {
 bool constant_time_equals(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) return false;
 
-    unsigned char difference = 0;
+    // Accumulated as unsigned int, not unsigned char: the operands promote
+    // to int before the XOR, so a narrower accumulator would be narrowing
+    // every iteration. Still branch-free, which is the whole point here.
+    unsigned int difference = 0;
     for (std::size_t i = 0; i < a.size(); ++i) {
-        difference |= static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i]);
+        difference |= static_cast<unsigned int>(static_cast<unsigned char>(a[i])) ^
+                      static_cast<unsigned int>(static_cast<unsigned char>(b[i]));
     }
     return difference == 0;
 }

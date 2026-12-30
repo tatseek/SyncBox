@@ -748,6 +748,127 @@ because the next person to clear test data will hit the same four errors.
 
 ---
 
+## Defects the system tests found
+
+Both were found by writing the scenarios specification 18.3 and 18.4 ask
+for, against code that had passed 549 other tests. Both are now fixed; the
+record stays because the diagnosis is the useful part. See
+[ADR-019](../decisions/ADR-019-utf8-paths-and-socket-timeouts.md).
+
+### A non-ANSI filename crashes the client
+
+**Symptom.** With a file named `doc-中文.txt` in the directory:
+
+```
+> syncbox-client scan D:\some\folder
+[info] Scanning D:\some\folder
+> echo $LASTEXITCODE
+-1073740791
+```
+
+`0xC0000409` is an unhandled C++ exception terminating the process. No error
+is printed, nothing is skipped, and the exception message -- "No mapping for
+the Unicode character exists in the target multi-byte code page" -- is only
+visible when a test harness catches it.
+
+**Cause.** `RelativePath::relative_to` ends in `rel.generic_string()`, and
+the scanner uses `generic_string()` in nine places. On Windows a
+`std::filesystem::path` holds wide characters, and `generic_string()`
+narrows to the **active code page**. Any character that code page cannot
+represent -- CJK under a Western default, and a great deal else -- makes the
+conversion throw `std::system_error`. Nothing on the path from
+`Scanner::scan` upward catches it.
+
+The reverse direction is wrong too, and silently so: `config_.root /
+std::filesystem::path{relative}` in the engine, and the equivalent in
+`RelativePath::to_absolute`, build a path **from** a narrow string, which
+Windows also reads in the active code page. A correct UTF-8 path arriving
+from the server is therefore reinterpreted and writes a file with a mangled
+name rather than failing.
+
+**Status: fixed.** UTF-8 is now the only narrow encoding the project uses
+for a path. `syncbox/utilities/path_encoding.hpp` holds `to_utf8`,
+`generic_utf8` and `from_utf8`, and all 31 conversion sites across
+`client/src` and `shared/src` go through them.
+
+One case is deliberately still broken: a path typed on the **command line**.
+`argv` arrives in the active code page because the program has `main` rather
+than `wmain`, so `syncbox-client upload <chinese-name>` still cannot address
+the file, while scanning or syncing the same file works. That is a `wmain`
+change, recorded here rather than silently fixed halfway.
+
+Covered by `MultiDeviceTest.AFilenameOutsideTheActiveCodePageRoundTrips`
+(CJK and mixed-script paths, two devices, through the server) and seven
+`PathEncoding` unit tests including an astral-plane character, which is two
+UTF-16 units on Windows and so catches anything counting units.
+
+### The client has no working request timeout
+
+**Symptom.** Take the server away while a client is uploading, and the
+client's sync pass never returns. Observed with 257 of 2048 chunks
+transferred, a `request_timeout` of three seconds, and no return after four
+minutes.
+
+**Cause.** `HttpClient` sets `stream->expires_after(config.request_timeout)`
+before every read and write, which looks exactly right. But Beast documents
+`basic_stream`'s timeouts as applying to **asynchronous** operations only:
+
+> Timeouts may be specified for each logical asynchronous operation
+> performing any reading, writing, or connecting.
+
+Every call in `HttpClient` is synchronous -- `bhttp::write`, `bhttp::read`,
+`stream->connect`. The timer is set and never consulted, so
+`ClientConfig::request_timeout` and `connect_timeout` are inert. A connection
+that goes quiet without sending a FIN blocks the client for as long as the
+peer stays silent, which is forever.
+
+A dead peer that closes cleanly is fine, which is why every other test
+passes: the error arrives and the retry policy handles it. It is the
+half-open connection -- a stopped in-process server, a dropped route, a NAT
+table that forgot -- that hangs.
+
+**Status: fixed.** `SO_RCVTIMEO` and `SO_SNDTIMEO` are set on the socket
+once the connection is up, so no single read or write blocks longer than
+`request_timeout`. One change covers every synchronous path, the streamed
+download included. `connect_timeout` is enforced too, which needed an
+asynchronous connect -- Beast's timer only works for those.
+
+`request_timeout` is now documented as per-operation rather than
+per-request. That is narrower than it used to claim and wider than it
+actually did.
+
+`RecoveryTest.TheServerRestartingMidUploadResumesRatherThanStartingOver`
+runs with the rest of the suite and takes about 43 seconds: it interrupts a
+2048-chunk upload, restarts the server, and checks that exactly 2048 chunk
+PUTs were made in total -- not one chunk re-sent.
+
+### A refused connection takes about two seconds on Windows loopback
+
+**Measured, and not what anyone expects.** Connecting to a port nothing
+listens on takes 2042-2065 ms to be reported -- the stack retries the SYN
+before admitting the port is closed. Synchronous and asynchronous connects
+were both measured; the latency is the same, so it is the platform rather
+than the API.
+
+It matters now that `connect_timeout` is enforced: set it below two seconds
+and a refusal is reported as a timeout. That is literally correct and
+rarely what the caller meant. Two tests that used 2000 ms were raised to
+8000 ms for exactly this reason.
+
+### Stopping an in-process server does not close its connections
+
+**Worth knowing before reading the two above.** `HttpServer::stop()` closes
+the acceptor and joins the workers, but the sockets of connections still
+open are released only when the process exits. In production that is the
+same thing. In a test it is not: the client keeps a pooled connection to a
+server that will never answer and never hangs up.
+
+That is why the timeout defect shows up here as an unbounded hang rather
+than as a slow failure, and it is the reason the reproduction is a system
+test rather than an integration one.
+
+---
+
 ## Watch list
 
 Not yet hit, but likely. Recorded so the diagnosis is cheap if they appear.

@@ -56,18 +56,39 @@
       }
     },
     {
-      "name": "linux-debug",
-      "displayName": "Linux x64 Debug",
+      "name": "linux-base",
+      "hidden": true,
       "inherits": "base",
       "generator": "Ninja",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "VCPKG_TARGET_TRIPLET": "x64-linux"
+        "VCPKG_MANIFEST_FEATURES": "server",
+        "SYNCBOX_BUILD_CLIENT": "OFF",
+        "SYNCBOX_BUILD_TESTS": "OFF"
       },
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
         "rhs": "Linux"
+      }
+    },
+    {
+      "name": "linux-debug",
+      "displayName": "Linux x64 Debug (server only)",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "VCPKG_TARGET_TRIPLET": "x64-linux"
+      }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Linux x64 Release (server only)",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "SYNCBOX_WARNINGS_AS_ERRORS": "ON",
+        "VCPKG_TARGET_TRIPLET": "x64-linux-syncbox",
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets"
       }
     }
   ],
@@ -83,6 +104,10 @@
     {
       "name": "linux-debug",
       "configurePreset": "linux-debug"
+    },
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release"
     }
   ],
   "testPresets": [
@@ -99,16 +124,6 @@
     {
       "name": "windows-release",
       "configurePreset": "windows-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
-    },
-    {
-      "name": "linux-debug",
-      "configurePreset": "linux-debug",
       "output": {
         "outputOnFailure": true
       },

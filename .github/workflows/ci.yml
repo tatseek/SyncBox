@@ -57,6 +57,12 @@ jobs:
       - name: Integration tests
         run: ctest --preset windows-release -L integration --output-on-failure
 
+      # Same story as the integration suite: every one of these needs
+      # PostgreSQL, so they all skip here. Run as its own step anyway, so the
+      # log shows the suite exists rather than folding it into a total.
+      - name: System tests
+        run: ctest --preset windows-release -L system --output-on-failure
+
       # Everything that needs PostgreSQL skips itself when
       # SYNCBOX_TEST_DATABASE_URL is unset, which it is here. The count goes
       # in the job summary so the gap is a number someone can see, not a

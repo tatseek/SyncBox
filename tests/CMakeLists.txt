@@ -65,3 +65,30 @@ gtest_discover_tests(syncbox_integration_tests
     PROPERTIES LABELS "integration"
     DISCOVERY_MODE PRE_TEST
     TIMEOUT 60)
+
+# System tests -- several client instances against one server (spec 18.3).
+# Kept apart from the integration suite because these take the server away
+# and bring it back, which no test that assumes a running server can share a
+# binary with safely. They are also the slowest: a resumed 2 MiB upload is a
+# few seconds, not a few milliseconds.
+add_executable(syncbox_system_tests
+    system/test_multi_device.cpp
+    system/test_recovery.cpp)
+
+target_include_directories(syncbox_system_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/system
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration)
+
+target_link_libraries(syncbox_system_tests PRIVATE
+    syncbox::shared
+    syncbox::client_lib
+    syncbox::server_lib
+    syncbox::compile_options
+    libpqxx::pqxx
+    GTest::gtest
+    GTest::gtest_main)
+
+gtest_discover_tests(syncbox_system_tests
+    PROPERTIES LABELS "system"
+    DISCOVERY_MODE PRE_TEST
+    TIMEOUT 180)

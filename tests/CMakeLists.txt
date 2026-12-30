@@ -12,6 +12,7 @@ add_executable(syncbox_unit_tests
     unit/test_jwt.cpp
     unit/test_local_store.cpp
     unit/test_password.cpp
+    unit/test_path_encoding.cpp
     unit/test_reconciler.cpp
     unit/test_relative_path.cpp
     unit/test_retry.cpp

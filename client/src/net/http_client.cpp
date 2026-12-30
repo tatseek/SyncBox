@@ -7,6 +7,8 @@
 #include <thread>
 #include <utility>
 
+#include "syncbox/utilities/path_encoding.hpp"
+
 #include <boost/asio/connect.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -247,7 +249,7 @@ struct HttpClient::Impl {
                 disconnect();
                 return Unexpected<TransportError>{
                     TransportError{TransportErrorKind::Configuration,
-                                   "cannot open " + destination.string() + " for writing", 1}};
+                                   "cannot open " + utilities::to_utf8(destination) + " for writing", 1}};
             }
         }
 
@@ -296,7 +298,7 @@ struct HttpClient::Impl {
                     std::error_code ignored;
                     std::filesystem::remove(destination, ignored);
                     return Unexpected<TransportError>{TransportError{
-                        TransportErrorKind::Io, "writing " + destination.string() + " failed", 1}};
+                        TransportErrorKind::Io, "writing " + utilities::to_utf8(destination) + " failed", 1}};
                 }
             } else if (response.body.size() < kMaxErrorBody) {
                 // Keep enough of an error to be readable and no more: a
@@ -315,7 +317,7 @@ struct HttpClient::Impl {
                 std::error_code ignored;
                 std::filesystem::remove(destination, ignored);
                 return Unexpected<TransportError>{TransportError{
-                    TransportErrorKind::Io, "flushing " + destination.string() + " failed", 1}};
+                    TransportErrorKind::Io, "flushing " + utilities::to_utf8(destination) + " failed", 1}};
             }
         } else {
             // Nothing was written, so nothing should be left behind under a

@@ -21,6 +21,7 @@
 #include "syncbox/sync/reconciler.hpp"
 #include "syncbox/transfer/downloader.hpp"
 #include "syncbox/transfer/uploader.hpp"
+#include "syncbox/utilities/path_encoding.hpp"
 #include "syncbox/utilities/version.hpp"
 #include "syncbox/watcher/event_debouncer.hpp"
 #include "syncbox/watcher/file_watcher.hpp"
@@ -408,9 +409,10 @@ int run_upload(const std::string& host, std::uint16_t port, const std::string& t
     request.local_path = local_path;
     // Default the remote name to the local filename, which is what someone
     // uploading a single file almost always means.
-    request.relative_path = relative_path.empty()
-                                ? std::filesystem::path{local_path}.filename().string()
-                                : relative_path;
+    request.relative_path =
+        relative_path.empty()
+            ? syncbox::utilities::generic_utf8(std::filesystem::path{local_path}.filename())
+            : relative_path;
     if (!base_version.empty()) request.base_version_id = base_version;
 
     const auto started = std::chrono::steady_clock::now();
@@ -495,7 +497,7 @@ int run_download(const std::string& host, std::uint16_t port, const std::string&
     if (as_json) {
         std::cout << nlohmann::json{{"ok", true},
                                     {"version_id", result->version_id},
-                                    {"path", result->path.string()},
+                                    {"path", syncbox::utilities::to_utf8(result->path)},
                                     {"content_hash", result->content_hash},
                                     {"size_bytes", result->size_bytes},
                                     {"replaced_existing", result->replaced_existing},
@@ -503,7 +505,7 @@ int run_download(const std::string& host, std::uint16_t port, const std::string&
                          .dump(2)
                   << '\n';
     } else {
-        spdlog::info("wrote {} ({}, verified, {} ms){}", result->path.string(),
+        spdlog::info("wrote {} ({}, verified, {} ms){}", syncbox::utilities::to_utf8(result->path),
                      human_bytes(result->size_bytes), elapsed.count(),
                      result->replaced_existing ? " -- replaced the existing file" : "");
     }

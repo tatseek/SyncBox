@@ -4,6 +4,8 @@
 #include <array>
 #include <cctype>
 
+#include "syncbox/utilities/path_encoding.hpp"
+
 namespace syncbox::models {
 namespace {
 
@@ -163,7 +165,7 @@ Expected<RelativePath, PathError> RelativePath::relative_to(const std::filesyste
     }
     // relative() happily produces "../x" for a path outside root; make()
     // rejects that, which is the containment check (spec section 16.2).
-    return make(rel.generic_string());
+    return make(utilities::generic_utf8(rel));
 }
 
 std::vector<std::string_view> RelativePath::components() const { return split(display_); }
@@ -175,7 +177,7 @@ std::string_view RelativePath::filename() const noexcept {
 }
 
 std::filesystem::path RelativePath::to_native(const std::filesystem::path& root) const {
-    return root / std::filesystem::path{display_};
+    return root / utilities::from_utf8(display_);
 }
 
 }  // namespace syncbox::models

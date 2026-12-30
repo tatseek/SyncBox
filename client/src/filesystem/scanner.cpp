@@ -5,6 +5,7 @@
 #include <system_error>
 #include <unordered_map>
 
+#include "syncbox/utilities/path_encoding.hpp"
 #include "syncbox/utilities/sha256.hpp"
 
 namespace syncbox::filesystem {
@@ -44,11 +45,11 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
 
     std::error_code ec;
     if (!fs::exists(root, ec) || ec) {
-        result.issues.push_back({root.generic_string(), "sync root does not exist"});
+        result.issues.push_back({utilities::generic_utf8(root), "sync root does not exist"});
         return result;
     }
     if (!fs::is_directory(root, ec) || ec) {
-        result.issues.push_back({root.generic_string(), "sync root is not a directory"});
+        result.issues.push_back({utilities::generic_utf8(root), "sync root is not a directory"});
         return result;
     }
 
@@ -63,20 +64,20 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
         fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
     if (ec) {
         result.issues.push_back(
-            {root.generic_string(), "could not open sync root: " + ec.message()});
+            {utilities::generic_utf8(root), "could not open sync root: " + ec.message()});
         return result;
     }
 
     for (auto it = iterator; it != fs::recursive_directory_iterator{}; it.increment(ec)) {
         if (ec) {
             result.issues.push_back(
-                {root.generic_string(), "directory iteration failed: " + ec.message()});
+                {utilities::generic_utf8(root), "directory iteration failed: " + ec.message()});
             ec.clear();
             break;
         }
 
         const fs::path& absolute = it->path();
-        const std::string name = absolute.filename().generic_string();
+        const std::string name = utilities::generic_utf8(absolute.filename());
 
         if (is_ignored(name, options.ignored_names)) {
             // Do not descend into an ignored directory either.
@@ -92,7 +93,8 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
         // is seen as a link rather than as its target (spec section 11.3).
         const fs::file_status status = fs::symlink_status(absolute, ec);
         if (ec) {
-            result.issues.push_back({absolute.generic_string(), "could not stat: " + ec.message()});
+            result.issues.push_back(
+                {utilities::generic_utf8(absolute), "could not stat: " + ec.message()});
             ec.clear();
             ++result.stats.skipped;
             continue;
@@ -101,14 +103,15 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
         if (fs::is_symlink(status)) {
             it.disable_recursion_pending();
             result.issues.push_back(
-                {absolute.generic_string(), "symbolic links are not synchronized"});
+                {utilities::generic_utf8(absolute), "symbolic links are not synchronized"});
             ++result.stats.skipped;
             continue;
         }
 
         const bool is_dir = fs::is_directory(status);
         if (!is_dir && !fs::is_regular_file(status)) {
-            result.issues.push_back({absolute.generic_string(), "not a regular file or directory"});
+            result.issues.push_back(
+                {utilities::generic_utf8(absolute), "not a regular file or directory"});
             ++result.stats.skipped;
             continue;
         }
@@ -118,8 +121,8 @@ ScanResult scan_directory(const fs::path& root, const ScanOptions& options) {
             if (is_dir) {
                 it.disable_recursion_pending();
             }
-            result.issues.push_back(
-                {absolute.generic_string(), std::string{models::describe(relative.error())}});
+            result.issues.push_back({utilities::generic_utf8(absolute),
+                                     std::string{models::describe(relative.error())}});
             ++result.stats.skipped;
             continue;
         }

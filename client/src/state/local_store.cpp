@@ -4,6 +4,8 @@
 #include <sqlite3.h>
 #include <utility>
 
+#include "syncbox/utilities/path_encoding.hpp"
+
 namespace syncbox::state {
 namespace {
 
@@ -327,12 +329,12 @@ Expected<LocalStore, StoreError> LocalStore::open(const std::filesystem::path& p
     if (path.has_parent_path()) {
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec) {
-            return syncbox::Unexpected(
-                StoreError{StoreErrorKind::CannotOpen,
-                           "cannot create " + path.parent_path().string() + ": " + ec.message()});
+            return syncbox::Unexpected(StoreError{
+                StoreErrorKind::CannotOpen,
+                "cannot create " + utilities::to_utf8(path.parent_path()) + ": " + ec.message()});
         }
     }
-    return open_handle(path.string(), path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+    return open_handle(utilities::to_utf8(path), path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
 }
 
 Expected<LocalStore, StoreError> LocalStore::open_in_memory() {

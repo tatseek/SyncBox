@@ -2,6 +2,8 @@
 
 #include <fstream>
 
+#include "syncbox/utilities/path_encoding.hpp"
+
 namespace syncbox::filesystem {
 namespace {
 
@@ -53,7 +55,7 @@ nlohmann::ordered_json to_json(const ScanResult& result) {
 
     return nlohmann::ordered_json{
         {"schema_version", kScanSchemaVersion},
-        {"root", result.root.generic_string()},
+        {"root", utilities::generic_utf8(result.root)},
         {"stats",
          {{"files", result.stats.files},
           {"directories", result.stats.directories},
@@ -171,13 +173,13 @@ Expected<ScanResult, std::string> from_json(const nlohmann::json& document) {
 Expected<ScanResult, std::string> read_scan_file(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        return Unexpected<std::string>{"could not open " + path.generic_string()};
+        return Unexpected<std::string>{"could not open " + utilities::generic_utf8(path)};
     }
     nlohmann::json document;
     try {
         in >> document;
     } catch (const nlohmann::json::exception& error) {
-        return Unexpected<std::string>{"could not parse " + path.generic_string() + ": " +
+        return Unexpected<std::string>{"could not parse " + utilities::generic_utf8(path) + ": " +
                                        error.what()};
     }
     return from_json(document);

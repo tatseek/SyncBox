@@ -12,6 +12,7 @@
 #include "syncbox/models/conflict_name.hpp"
 #include "syncbox/models/relative_path.hpp"
 #include "syncbox/sync/reconciler.hpp"
+#include "syncbox/utilities/path_encoding.hpp"
 #include "syncbox/utilities/sha256.hpp"
 
 namespace syncbox::sync {
@@ -95,20 +96,21 @@ syncbox::HeaderMap Engine::authorized() const {
 std::filesystem::path Engine::absolute_path(std::string_view relative) const {
     // RelativePath has already rejected absolute paths, drive letters and
     // "..", so appending cannot escape the root.
-    return config_.root / std::filesystem::path{std::string{relative}};
+    return config_.root / utilities::from_utf8(relative);
 }
 
 Expected<void, EngineError> Engine::prepare() {
     std::error_code ec;
     std::filesystem::create_directories(config_.root, ec);
     if (ec) {
-        return syncbox::Unexpected(
-            EngineError{EngineFailure::Configuration,
-                        "cannot create sync root " + config_.root.string() + ": " + ec.message()});
+        return syncbox::Unexpected(EngineError{
+            EngineFailure::Configuration,
+            "cannot create sync root " + utilities::to_utf8(config_.root) + ": " + ec.message()});
     }
     if (!std::filesystem::is_directory(config_.root)) {
-        return syncbox::Unexpected(EngineError{EngineFailure::Configuration,
-                                               config_.root.string() + " is not a directory"});
+        return syncbox::Unexpected(
+            EngineError{EngineFailure::Configuration,
+                        utilities::to_utf8(config_.root) + " is not a directory"});
     }
 
     // Work the last run was in the middle of is resumable, not lost
@@ -123,7 +125,7 @@ Expected<void, EngineError> Engine::prepare() {
     if (auto saved = store_.set_config("sync_root_id", config_.sync_root_id); !saved) {
         return syncbox::Unexpected(store_error(saved.error(), "recording the sync root"));
     }
-    if (auto saved = store_.set_config("local_root", config_.root.string()); !saved) {
+    if (auto saved = store_.set_config("local_root", utilities::to_utf8(config_.root)); !saved) {
         return syncbox::Unexpected(store_error(saved.error(), "recording the local root"));
     }
     return {};
@@ -269,8 +271,9 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
         std::filesystem::rename(old_absolute, new_absolute, ec);
         if (ec) {
             return syncbox::Unexpected(EngineError{
-                EngineFailure::LocalIo, "cannot rename " + old_absolute.string() + " to " +
-                                            new_absolute.string() + ": " + ec.message()});
+                EngineFailure::LocalIo, "cannot rename " + utilities::to_utf8(old_absolute) +
+                                            " to " + utilities::to_utf8(new_absolute) + ": " +
+                                            ec.message()});
         }
         remove_and_prune(config_.root, old_absolute);
 
@@ -331,9 +334,9 @@ Expected<void, EngineError> Engine::apply(const RemoteEvent& event, PassStats& s
     std::error_code ec;
     std::filesystem::create_directories(target.parent_path(), ec);
     if (ec) {
-        return syncbox::Unexpected(
-            EngineError{EngineFailure::LocalIo,
-                        "cannot create " + target.parent_path().string() + ": " + ec.message()});
+        return syncbox::Unexpected(EngineError{
+            EngineFailure::LocalIo,
+            "cannot create " + utilities::to_utf8(target.parent_path()) + ": " + ec.message()});
     }
 
     transfer::DownloadRequest download;
@@ -692,8 +695,8 @@ Expected<void, EngineError> Engine::run_operation(const state::Operation& operat
                 if (move_ec) {
                     return syncbox::Unexpected(
                         EngineError{EngineFailure::LocalIo, "cannot move the conflicted file to " +
-                                                                destination.string() + ": " +
-                                                                move_ec.message()});
+                                                                utilities::to_utf8(destination) +
+                                                                ": " + move_ec.message()});
                 }
 
                 if (auto forgotten = store_.forget_file(path->normalized()); !forgotten) {

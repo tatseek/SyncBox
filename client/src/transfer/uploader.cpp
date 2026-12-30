@@ -7,6 +7,7 @@
 #include <spdlog/spdlog.h>
 
 #include "syncbox/transfer/chunker.hpp"
+#include "syncbox/utilities/path_encoding.hpp"
 #include "syncbox/utilities/sha256.hpp"
 
 namespace syncbox::transfer {
@@ -68,16 +69,16 @@ Expected<UploadOutcome, UploadError> Uploader::upload(const UploadRequest& reque
     std::error_code ec;
     const auto size = std::filesystem::file_size(request.local_path, ec);
     if (ec) {
-        return Unexpected<UploadError>{
-            UploadError{UploadFailure::FileUnreadable,
-                        "cannot stat " + request.local_path.string() + ": " + ec.message(), 0}};
+        return Unexpected<UploadError>{UploadError{
+            UploadFailure::FileUnreadable,
+            "cannot stat " + utilities::to_utf8(request.local_path) + ": " + ec.message(), 0}};
     }
 
     auto hashed = utilities::sha256_file(request.local_path);
     if (!hashed) {
         return Unexpected<UploadError>{
             UploadError{UploadFailure::FileUnreadable,
-                        "cannot hash " + request.local_path.string() + ": " +
+                        "cannot hash " + utilities::to_utf8(request.local_path) + ": " +
                             std::string{utilities::describe(hashed.error())},
                         0}};
     }

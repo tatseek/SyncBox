@@ -6,6 +6,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "syncbox/utilities/path_encoding.hpp"
 #include "syncbox/utilities/sha256.hpp"
 
 namespace syncbox::transfer {
@@ -59,9 +60,9 @@ Expected<DownloadOutcome, DownloadError> Downloader::download(const DownloadRequ
     if (!directory.empty() && !std::filesystem::exists(directory, ec)) {
         std::filesystem::create_directories(directory, ec);
         if (ec) {
-            return Unexpected<DownloadError>{
-                DownloadError{DownloadFailure::CannotWrite,
-                              "cannot create " + directory.string() + ": " + ec.message(), 0}};
+            return Unexpected<DownloadError>{DownloadError{
+                DownloadFailure::CannotWrite,
+                "cannot create " + utilities::to_utf8(directory) + ": " + ec.message(), 0}};
         }
     }
 
@@ -157,7 +158,7 @@ Expected<DownloadOutcome, DownloadError> Downloader::download(const DownloadRequ
     outcome.replaced_existing = existed;
 
     spdlog::debug("downloaded version {} to {} ({} bytes)", request.version_id,
-                  destination.string(), outcome.size_bytes);
+                  utilities::to_utf8(destination), outcome.size_bytes);
     return outcome;
 }
 

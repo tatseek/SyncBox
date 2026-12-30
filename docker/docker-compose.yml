@@ -1,11 +1,23 @@
-# Local development services.
+# Local services.
 #
-# Milestone M0-M2: PostgreSQL only -- the server runs natively on the host
-# (see ADR-001). The containerised server image is an M7 task.
+# Two stacks in one file, separated by a profile:
 #
-# Usage:
-#   cp .env.example .env     # then edit .env
 #   docker compose -f docker/docker-compose.yml --env-file .env up -d
+#       PostgreSQL only. The development workflow (ADR-001): the server and
+#       client are built natively on the host and run against this database.
+#
+#   docker compose -f docker/docker-compose.yml --project-directory . \
+#       --env-file .env --profile demo up -d --build
+#       The whole product: database, server and dashboard, in containers.
+#       Open http://127.0.0.1:8081 and register an account.
+#
+#       --project-directory . is not optional: the images are built from the
+#       repository root, and without it the build context would sit outside
+#       the project directory, which BuildKit refuses to read unprompted.
+#       Run it from the repository root.
+#
+# The demo stack shares the postgres volume with the development one, so the
+# browser shows the same accounts and files the host-built server syncs.
 
 name: syncbox
 
@@ -31,5 +43,46 @@ services:
       retries: 10
       start_period: 10s
 
+  server:
+    profiles: ["demo"]
+    build:
+      # Relative to --project-directory, which the documented command points
+      # at the repository root: the image needs CMakeLists.txt, shared/ and
+      # server/, none of which live under docker/.
+      context: .
+      dockerfile: docker/Dockerfile
+    image: syncbox-server:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Built here rather than taken from .env: DATABASE_URL there points at
+      # 127.0.0.1 for the host-built server, which inside a container is the
+      # container itself. On this network the database answers to "postgres".
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SYNCBOX_JWT_SECRET: ${SYNCBOX_JWT_SECRET:?set SYNCBOX_JWT_SECRET in .env}
+    # --migrate brings a fresh database up to the current schema on boot. It
+    # is a no-op once applied, so a restart costs nothing.
+    command: ["--migrate", "--log-level", "info"]
+    ports:
+      - "127.0.0.1:${SYNCBOX_SERVER_PORT:-8080}:8080"
+    volumes:
+      - syncbox_storage:/var/lib/syncbox
+
+  dashboard:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: docker/dashboard.Dockerfile
+    image: syncbox-dashboard:dev
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SYNCBOX_DASHBOARD_PORT:-8081}:80"
+
 volumes:
   postgres_data:
+  syncbox_storage:

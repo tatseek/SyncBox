@@ -658,6 +658,96 @@ page is the accurate answer to "is this machine working".
 
 ---
 
+## Containers and the Linux build
+
+### GCC rejected three things MSVC had accepted
+
+**Symptom.** The first Linux build of the server, in the container image,
+failed under `-Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror` with
+three diagnostics from code that compiles clean under MSVC `/W4 /WX`:
+
+```
+server/src/auth/jwt.cpp:114: conversion from 'int' to 'unsigned char' may change value
+server/src/db/repo_insight.cpp:311: comparison of integer expressions of different signedness
+server/src/http/server.cpp:202: possibly dangling reference to a temporary
+```
+
+**Cause.** Two were real.
+
+`constant_time_equals` accumulated into an `unsigned char`, but
+`unsigned char ^ unsigned char` promotes to `int` first, so the `|=`
+narrowed on every iteration. Harmless in practice — the value never exceeds
+255 — but it is a conversion the compiler is right to point at.
+
+`pqxx::result::size_type` is `int` on the Linux build of libpqxx and
+unsigned on the Windows one. The comparison cast one side only, so it was
+a mismatch on exactly one platform. Casting one side is never enough when
+the other side's type is platform-dependent.
+
+The third is a GCC false positive: `category()` returns a reference to a
+static singleton, so binding it to a `static const auto&` does not dangle.
+GCC cannot see that through the temporary `error_code` it is called on.
+
+**Fix.** Accumulate in `unsigned int`; cast both sides of the comparison;
+hold the `error_code` in its own static so the lifetime is visible.
+Verified in both directions: the image builds clean, and the Windows suite
+is still 549 of 549.
+
+**The general point.** A second compiler found two latent defects in code
+that had passed a strict warning bar for the whole project. That is the
+argument for the Linux build existing at all, before any platform but
+Windows ships.
+
+### Docker Compose: `additional privileges requested: pass "--allow=fs.read=..."`
+
+**Symptom.** `docker compose ... build` refuses to start:
+
+```
+additional privileges requested: pass "--allow=fs.read=docker\Dockerfile" to grant requested privileges
+```
+
+**Cause.** Compose v5 builds through BuildKit bake, which will not read a
+build context outside the compose project directory without being asked.
+The project directory defaults to the directory holding the compose file —
+`docker/` — while the images are built from the repository root, which is
+its parent.
+
+**Fix.** Run from the repository root with `--project-directory .`, which
+is what [docker/README.md](../../docker/README.md) documents. In a terminal
+BuildKit asks once and you answer yes; with no terminal to ask — a script,
+or CI — set `BUILDX_BAKE_ENTITLEMENTS_FS=0`.
+
+`docker build -f docker/Dockerfile .` never had the problem: it is bake,
+not BuildKit, that enforces this.
+
+### The runtime image must not have an older glibc than the builder
+
+**The hazard, designed around rather than hit.** The obvious way to shrink
+the runtime stage is a smaller base — `debian:bookworm-slim` is less than
+half of `ubuntu:24.04`. It would also break: bookworm carries glibc 2.36
+and Ubuntu 24.04 links against 2.39. Nothing fails at build time. The image
+builds, pushes, and dies on first exec with a `GLIBC_2.38 not found` that
+names a symbol, not the mistake.
+
+Both stages are therefore the same base. The size saving was not real
+anyway: the vcpkg libraries are static, so the runtime stage installs no
+libpq and no libssl.
+
+### Deleting a user is not something the schema supports
+
+**Found while clearing demo rows out of the development database.** There
+is no account-deletion feature, and the foreign keys reflect that: removing
+a user means deleting from `sync_errors`, `upload_sessions`,
+`change_events`, nulling `files.current_version_id`, then `file_versions`,
+`files`, `sync_roots`, `refresh_tokens`, `devices` and `blobs`, in that
+order. Four separate constraints reject anything else, one at a time.
+
+Not a defect — nothing in the product deletes an account, and a cascade
+that silently erased a user's whole history would be worse. Recorded
+because the next person to clear test data will hit the same four errors.
+
+---
+
 ## Watch list
 
 Not yet hit, but likely. Recorded so the diagnosis is cheap if they appear.

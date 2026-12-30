@@ -8,9 +8,11 @@ two machines stay in step through the server: creates, edits, deletes and
 renames travel both ways, concurrent edits keep both sides, and work in flight
 survives a restart. A web dashboard shows the account that synchronizing
 produces — storage, files, version history, devices, activity and errors — and
-can restore an old version. What is missing is live push (the `/events`
-WebSocket), Docker, benchmarks and release packaging, and platform support
-beyond Windows.
+can restore an old version. The whole product runs in containers: `docker
+compose --profile demo up` brings up database, server and dashboard, and a
+host-built client syncs against it. What is missing is live push (the
+`/events` WebSocket), benchmarks and release packaging, and a client on any
+platform but Windows.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -52,7 +54,12 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Client reporting its own errors to the server | endpoint and page ready; engine still only logs |
 | Live push (`/events` WebSocket) | not started |
 | CI (build, test, dashboard, formatting) | green — 385 of 549 tests run there; the rest need PostgreSQL |
-| Docker, benchmarks, release packaging | not started |
+| Server container image | working — Linux, server only, non-root, 216 MB |
+| Dashboard container image | working — nginx, same-origin API proxy, 74 MB |
+| Compose demo (`--profile demo`) | working — see [docker/README.md](docker/README.md) |
+| Linux build of the server | working — GCC 13, same `-Werror` bar as MSVC |
+| Linux/macOS client | not started — the only watcher backend is Windows |
+| Benchmarks, release packaging | not started |
 | Unit tests (GoogleTest) | 327 passing |
 | Integration tests (sockets + PostgreSQL) | 222 passing |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
@@ -62,11 +69,12 @@ added milestone by milestone and this README is updated to match.
 
 ## Requirements
 
-- **Windows 10/11 x64** (primary development target; Linux supported by the build, untested)
+- **Windows 10/11 x64** (primary development target; the Linux build is the
+  server only, and is exercised by the container image)
 - **Visual Studio 2022 Build Tools** with the C++ workload (MSVC v143)
 - **CMake 3.25+** and **Ninja**
 - **vcpkg**, with the `VCPKG_ROOT` environment variable set
-- **Docker Desktop** — for PostgreSQL
+- **Docker Desktop** — for PostgreSQL, and for the containerised demo
 
 ## Building
 
@@ -396,6 +404,32 @@ call — the safe default, since the API answers with an account's whole file
 index. See [ADR-017](docs/decisions/ADR-017-dashboard-and-observability.md)
 and [dashboard/README.md](dashboard/README.md).
 
+### Running the whole thing in containers
+
+From the repository root:
+
+```powershell
+docker compose -f docker/docker-compose.yml --project-directory . `
+    --env-file .env --profile demo up -d --build
+```
+
+That is the database, the server and the dashboard. Open
+<http://127.0.0.1:8081> and register an account; the API is on port 8080 if
+you want it directly. A host-built client syncs against it exactly as it
+does against a host-built server.
+
+Without `--profile demo` the same file starts PostgreSQL alone, which is
+still the development workflow — nothing about it has changed.
+
+Only the server is containerised. The client's one watcher backend is
+`ReadDirectoryChangesW`, so it does not build on Linux yet; `cmake` defaults
+`SYNCBOX_BUILD_CLIENT` to off anywhere but Windows. The first image build
+compiles Boost, OpenSSL and libpq from source and takes a while; later ones
+reuse a BuildKit cache.
+
+See [docker/README.md](docker/README.md) and
+[ADR-018](docs/decisions/ADR-018-container-images.md).
+
 ### Checking a server from the client
 
 ```powershell
@@ -440,6 +474,13 @@ Development targets Windows first; the filesystem watcher uses
 `FileWatcher` interface (spec §11.2) so Linux (`inotify`) and macOS
 (`FSEvents`) backends can be added without touching the sync engine.
 See [ADR-001](docs/decisions/ADR-001-language-and-framework.md).
+
+The **server** builds and runs on Linux today — that is what the container
+image is — with GCC 13 held to the same `-Werror` bar as MSVC. The
+**client** does not, and that same gap is why CI cannot yet run the 164
+database-backed tests: a Linux job cannot configure the project without a
+watcher backend. See
+[ADR-018](docs/decisions/ADR-018-container-images.md).
 
 ## License
 

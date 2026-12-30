@@ -1,0 +1,27 @@
+# Build output and local state never belong in an image's context: they are
+# large, they are host-shaped, and .env holds the database password.
+.git/
+.github/
+build/
+out/
+cmake-build-*/
+vcpkg_installed/
+storage/
+logs/
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+dashboard/node_modules/
+dashboard/dist/
+
+docs/
+tests/
+client/
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json

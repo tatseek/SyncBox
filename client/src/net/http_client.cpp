@@ -9,6 +9,16 @@
 
 #include "syncbox/utilities/path_encoding.hpp"
 
+#ifndef _WIN32
+// setsockopt's POSIX spelling: struct timeval, socklen_t, errno. Asio pulls
+// these in on most platforms, but the socket options below are ours, not
+// Asio's, so the includes are stated rather than inherited.
+#include <cerrno>
+
+#include <sys/socket.h>
+#include <sys/time.h>
+#endif
+
 #include <boost/asio/connect.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -26,6 +36,48 @@ using tcp = boost::asio::ip::tcp;
 
 /// Most of an error body a streamed download will keep.
 constexpr std::size_t kMaxErrorBody = 64 * 1024;
+
+/// Bounds every synchronous read and write on the socket.
+///
+/// Asio has no portable wrapper for SO_RCVTIMEO and SO_SNDTIMEO, and the two
+/// platforms disagree about the value: Windows wants milliseconds in a DWORD,
+/// POSIX a `struct timeval`. Hence setsockopt on the native handle rather
+/// than a socket option type.
+///
+/// This is a per-operation deadline, not a whole-request one: no single recv
+/// or send waits longer than @p timeout. That is what stops a silent peer
+/// from blocking the client, which a whole-request deadline on a synchronous
+/// call cannot do, because nothing is watching the clock while it blocks.
+void apply_socket_timeouts(tcp::socket& socket, std::chrono::milliseconds timeout,
+                           beast::error_code& ec) {
+    ec = {};
+    if (timeout.count() <= 0) return;
+
+    const auto handle = socket.native_handle();
+
+#ifdef _WIN32
+    const DWORD value = static_cast<DWORD>(timeout.count());
+    const char* data = reinterpret_cast<const char*>(&value);
+    const int size = static_cast<int>(sizeof(value));
+#else
+    timeval value{};
+    value.tv_sec = static_cast<decltype(value.tv_sec)>(timeout.count() / 1000);
+    value.tv_usec = static_cast<decltype(value.tv_usec)>((timeout.count() % 1000) * 1000);
+    const void* data = &value;
+    const socklen_t size = static_cast<socklen_t>(sizeof(value));
+#endif
+
+    for (const int option : {SO_RCVTIMEO, SO_SNDTIMEO}) {
+        if (::setsockopt(handle, SOL_SOCKET, option, data, size) != 0) {
+#ifdef _WIN32
+            ec.assign(::WSAGetLastError(), asio::error::get_system_category());
+#else
+            ec.assign(errno, asio::error::get_system_category());
+#endif
+            return;
+        }
+    }
+}
 
 bhttp::verb to_beast_verb(Method method) {
     switch (method) {
@@ -119,8 +171,27 @@ struct HttpClient::Impl {
         }
 
         stream.emplace(io);
+
+        // async_connect, not connect, and the difference is the whole
+        // point: beast::basic_stream's timeouts apply to asynchronous
+        // operations only. expires_after before a *synchronous* connect
+        // arms a timer nothing ever consults, which is how connect_timeout
+        // came to be decorative. Running the io_context here keeps the call
+        // blocking from the caller's point of view while letting the timer
+        // fire.
+        //
+        // It costs nothing in latency: a refused loopback connection takes
+        // about 2 s to be reported on Windows either way -- that is the
+        // platform retrying the SYN, not the choice of API. It does mean
+        // connect_timeout must be set above that, or a refusal arrives as a
+        // timeout, which is the right answer to "give up after less time
+        // than the refusal takes" but a surprising one.
+        io.restart();
         stream->expires_after(config.connect_timeout);
-        stream->connect(endpoints, ec);
+        ec = asio::error::would_block;
+        stream->async_connect(
+            endpoints, [&ec](beast::error_code result, const tcp::endpoint&) { ec = result; });
+        io.run();
         if (ec) {
             stream.reset();
             return Unexpected<TransportError>{TransportError{classify(ec, /*connected=*/false),
@@ -128,6 +199,18 @@ struct HttpClient::Impl {
                                                                  ":" + std::to_string(config.port) +
                                                                  ": " + ec.message(),
                                                              1}};
+        }
+
+        // Everything after the connect is synchronous, so Beast's timer is
+        // no help there either. The socket's own receive and send timeouts
+        // are, and they bound every path at once -- including the download
+        // loop, which reads the body in pieces. Without them a peer that
+        // stops answering without closing blocks the client forever.
+        apply_socket_timeouts(stream->socket(), config.request_timeout, ec);
+        if (ec) {
+            stream.reset();
+            return Unexpected<TransportError>{TransportError{
+                TransportErrorKind::Connect, "cannot set socket timeouts: " + ec.message(), 1}};
         }
 
         connected = true;
@@ -247,9 +330,9 @@ struct HttpClient::Impl {
             out.open(destination, std::ios::binary | std::ios::trunc);
             if (!out) {
                 disconnect();
-                return Unexpected<TransportError>{
-                    TransportError{TransportErrorKind::Configuration,
-                                   "cannot open " + utilities::to_utf8(destination) + " for writing", 1}};
+                return Unexpected<TransportError>{TransportError{
+                    TransportErrorKind::Configuration,
+                    "cannot open " + utilities::to_utf8(destination) + " for writing", 1}};
             }
         }
 
@@ -298,7 +381,8 @@ struct HttpClient::Impl {
                     std::error_code ignored;
                     std::filesystem::remove(destination, ignored);
                     return Unexpected<TransportError>{TransportError{
-                        TransportErrorKind::Io, "writing " + utilities::to_utf8(destination) + " failed", 1}};
+                        TransportErrorKind::Io,
+                        "writing " + utilities::to_utf8(destination) + " failed", 1}};
                 }
             } else if (response.body.size() < kMaxErrorBody) {
                 // Keep enough of an error to be readable and no more: a
@@ -316,8 +400,9 @@ struct HttpClient::Impl {
             if (!good) {
                 std::error_code ignored;
                 std::filesystem::remove(destination, ignored);
-                return Unexpected<TransportError>{TransportError{
-                    TransportErrorKind::Io, "flushing " + utilities::to_utf8(destination) + " failed", 1}};
+                return Unexpected<TransportError>{
+                    TransportError{TransportErrorKind::Io,
+                                   "flushing " + utilities::to_utf8(destination) + " failed", 1}};
             }
         } else {
             // Nothing was written, so nothing should be left behind under a

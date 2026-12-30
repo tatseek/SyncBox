@@ -357,13 +357,18 @@ TEST(HttpClientOffline, ConnectionRefusedIsATransportError) {
     config.port = 1;  // Nothing listens here.
     config.retry.max_attempts = 2;
     config.retry.initial_delay = 5ms;
-    config.connect_timeout = 2000ms;
+    // Comfortably above the platform's own refusal latency, which on Windows
+    // loopback is about two seconds: the stack retries the SYN before
+    // reporting a closed port. connect_timeout is enforced now, so a shorter
+    // value here would report a timeout -- correctly, but this test is about
+    // the refusal.
+    config.connect_timeout = 8000ms;
 
     HttpClient client{config};
     const auto result = client.get("/ok");
 
     ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error().kind, TransportErrorKind::Connect);
+    EXPECT_EQ(result.error().kind, TransportErrorKind::Connect) << result.error().message;
     EXPECT_EQ(result.error().attempts, 2) << "a GET should have been retried";
     EXPECT_FALSE(result.error().message.empty());
 }
@@ -374,7 +379,9 @@ TEST(HttpClientOffline, KeylessPostIsNotRetriedAgainstADeadServer) {
     config.port = 1;
     config.retry.max_attempts = 4;
     config.retry.initial_delay = 5ms;
-    config.connect_timeout = 2000ms;
+    // Above the refusal latency, as above: this test is about the retry
+    // count, and it should not depend on which of the two finishes first.
+    config.connect_timeout = 8000ms;
 
     syncbox::net::Request request;
     request.method = syncbox::net::Method::Post;

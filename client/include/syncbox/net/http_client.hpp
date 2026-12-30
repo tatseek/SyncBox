@@ -106,9 +106,24 @@ struct ClientConfig {
     std::string host{"127.0.0.1"};
     std::uint16_t port{8080};
 
+    /// Enforced, which required making the connect asynchronous: Beast's
+    /// stream timeouts do nothing for a synchronous call.
+    ///
+    /// Set it above the platform's own refusal latency -- about 2 seconds
+    /// on Windows loopback, where the stack retries the SYN before
+    /// reporting that the port is closed. Below that, a refused connection
+    /// is reported as a timeout, which is literally correct and rarely what
+    /// the caller meant.
     std::chrono::milliseconds connect_timeout{10000};
 
-    /// Covers writing the request and reading the whole response.
+    /// The longest any single read or write on the socket may block, set as
+    /// SO_RCVTIMEO and SO_SNDTIMEO once the connection is up.
+    ///
+    /// Per operation rather than per request, deliberately. A whole-request
+    /// deadline cannot be enforced around a blocking call -- nothing is
+    /// watching the clock while it blocks -- and the failure this guards
+    /// against is a peer that goes silent without closing, where a
+    /// per-operation bound is exactly the right instrument.
     std::chrono::milliseconds request_timeout{30000};
 
     /// A larger response is abandoned rather than buffered. Nothing the sync

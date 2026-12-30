@@ -869,6 +869,85 @@ test rather than an integration one.
 
 ---
 
+## Benchmarking on Windows
+
+Problems hit while writing [`scripts/benchmark.ps1`](../../scripts/benchmark.ps1).
+Each produced a number that looked plausible and was wrong, which is the worst
+kind of measurement bug.
+
+### A process's memory and CPU counters read zero after it exits
+
+`PeakWorkingSet64` and `TotalProcessorTime` on a `System.Diagnostics.Process`
+are read from the live process. Once it has exited they return **0**, and the
+property access does not throw — so a benchmark that measures after
+`WaitForExit()` prints "peak 0 MiB" and "cpu 0 s" and looks like it worked.
+
+The first run of the harness reported every peak as 0 MiB. The fix was to poll
+while the process is alive:
+
+```powershell
+$wall = [Diagnostics.Stopwatch]::StartNew()
+$started = Start-Process ... -PassThru -NoNewWindow
+while (-not $started.HasExited) {
+    try {
+        $started.Refresh()
+        if ($started.WorkingSet64 -gt $peak) { $peak = $started.WorkingSet64 }
+        $cpu = $started.TotalProcessorTime.TotalSeconds
+    } catch { }
+    Start-Sleep -Milliseconds 15
+}
+```
+
+Wall time has the same trap in a quieter form: `ExitTime - StartTime` is
+unreliable on a short-lived process. Use a `Stopwatch` instead.
+
+The sampling interval is itself a limit. The metadata-only scan finishes in
+46 ms, so its CPU time is reported as below resolution rather than as a
+number — a sampled zero is not a measured zero, and the results document says
+so rather than printing `0`.
+
+### Uploading the same bytes three times measures deduplication, not transfer
+
+The transfer phase takes a median of three runs. The first version uploaded
+the *same file* three times to three paths; the server deduplicated runs 2 and
+3, which completed in ~50 ms and dragged the median far below the real
+transfer cost. Each run now generates fresh random content.
+
+### Earlier phases contaminate a shared sync root
+
+The "500 small files" phase reported **507** downloads, because files uploaded
+by the earlier transfer phases were still in the same sync root and the pulling
+device collected those too. Each phase that counts files now gets its own sync
+root.
+
+### `$ErrorActionPreference = 'Stop'` kills a harness that runs real binaries
+
+Both SyncBox binaries log to stderr by design (stdout carries JSON — see the
+spdlog entry above). With `Stop` in force, PowerShell treats the server's first
+ordinary log line as a terminating error and the benchmark dies before it
+measures anything. The harness uses `'Continue'` and checks exit codes
+explicitly instead.
+
+### Windows PowerShell 5.1 is not PowerShell 7
+
+Three constructs written out of habit do not exist in 5.1, and all three are
+parse or runtime errors rather than warnings:
+
+| Used | Why it fails | Instead |
+|---|---|---|
+| `$a ?? $b` | null-coalescing is 7.0+ | an explicit `if` |
+| `@{ k = if (...) {...} }` | `if` is not an expression | compute into a variable first |
+| `[Security.Cryptography.RandomNumberGenerator]::Fill` | .NET Core only | `System.Random.NextBytes` |
+
+### The benchmark needs its own database
+
+It is run against `syncbox_bench`, created separately, not against the
+development database — the small-file phase alone writes 500 files and 500
+versions, and mixing that into the dev data makes the dashboard's own figures
+meaningless.
+
+---
+
 ## Watch list
 
 Not yet hit, but likely. Recorded so the diagnosis is cheap if they appear.

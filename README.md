@@ -11,8 +11,8 @@ produces — storage, files, version history, devices, activity and errors — a
 can restore an old version. The whole product runs in containers: `docker
 compose --profile demo up` brings up database, server and dashboard, and a
 host-built client syncs against it. What is missing is live push (the
-`/events` WebSocket), benchmarks and release packaging, and a client on any
-platform but Windows.
+`/events` WebSocket), release packaging, and a client on any platform but
+Windows.
 
 See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full design.
 
@@ -53,15 +53,19 @@ See [docs/PROJECT_SPECIFICATION.md](docs/PROJECT_SPECIFICATION.md) for the full 
 | Web dashboard (React 19 + TypeScript + Tailwind 4) | working — see [dashboard/](dashboard/) |
 | Client reporting its own errors to the server | endpoint and page ready; engine still only logs |
 | Live push (`/events` WebSocket) | not started |
-| CI (build, test, dashboard, formatting) | green — 385 of 549 tests run there; the rest need PostgreSQL |
+| CI (build, test, dashboard, formatting, images) | green — 392 of 570 tests run there; the rest need PostgreSQL |
 | Server container image | working — Linux, server only, non-root, 216 MB |
 | Dashboard container image | working — nginx, same-origin API proxy, 74 MB |
 | Compose demo (`--profile demo`) | working — see [docker/README.md](docker/README.md) |
 | Linux build of the server | working — GCC 13, same `-Werror` bar as MSVC |
 | Linux/macOS client | not started — the only watcher backend is Windows |
-| Benchmarks, release packaging | not started |
-| Unit tests (GoogleTest) | 327 passing |
+| Benchmarks | measured — see [docs/08-performance/benchmark-results.md](docs/08-performance/benchmark-results.md) |
+| Release packaging | not started |
+| Unit tests (GoogleTest) | 334 passing |
 | Integration tests (sockets + PostgreSQL) | 222 passing |
+| System tests (several clients, one server) | 13 passing — see [tests/system/](tests/system/) |
+| Unicode filenames | working — UTF-8 end to end; not yet from `argv` ([ADR-019](docs/decisions/ADR-019-utf8-paths-and-socket-timeouts.md)) |
+| Client read/write timeouts | working — `SO_RCVTIMEO`/`SO_SNDTIMEO`; a silent peer no longer hangs the client |
 | Toolchain verified | MSVC 19.44, Windows SDK 10.0.22621, CMake 4.5.2, Ninja 1.13.2 |
 
 Nothing in this table is a claim about synchronization behaviour. Features are
@@ -450,8 +454,14 @@ a duplicate version. See
 
 ### Measured performance
 
-On 7,993 files / 315 MiB (Debug build, Defender on): metadata walk 3.8 s,
-SHA-256 of everything adds 2.2 s at ~142 MiB/s. Full method and caveats in
+Driving the release binaries over loopback against the real server and
+database: **100 MB uploads at 27 MiB/s and downloads at 140 MiB/s**, identical
+content re-uploaded in 57 ms with zero chunks sent, end-to-end one-device-to-
+another latency **277 ms**, server peak memory **38 MiB** and client peak
+**23 MiB** while moving a 100 MiB file. Ten concurrent uploads all succeed, but
+aggregate throughput peaks near five clients. The weakest number is small
+files, at **39 ms each** — three round trips per 4 KB file, and the clearest
+thing left to optimize. Full method, caveats and the unmeasured list in
 [docs/08-performance/benchmark-results.md](docs/08-performance/benchmark-results.md).
 
 ## Repository layout

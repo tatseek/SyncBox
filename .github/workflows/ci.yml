@@ -41,35 +41,63 @@ jobs:
       - name: Build
         run: cmake --build --preset windows-release
 
+      # Windows runners cannot use `services:` -- service containers need
+      # Docker, and the Windows runners do not have it. So PostgreSQL is
+      # installed onto the runner itself rather than run beside the job.
+      #
+      # Pinned to 16, the version the project develops and ships against:
+      # the compose file and the server image both use 16, and a CI run on a
+      # different major version would be testing something nobody runs.
+      #
+      # The action is pinned to a commit rather than to the v9 tag. A tag on
+      # a third-party repository can be moved to point at anything, and this
+      # step runs with the job's credentials.
+      - name: Set up PostgreSQL
+        id: postgres
+        uses: ikalnytskyi/action-setup-postgres@325155bfd7807b2a21ac9c2c7bb9b9a6eacc44df  # v9
+        with:
+          database: syncbox
+          postgres-version: "16"
+
       # The preset must match the one configured and built above. Testing a
       # preset that was never configured fails with "could not find
       # CMakeCache.txt", which looks like a broken test run rather than a
       # workflow asking for the wrong build directory.
       #
-      # Unit and integration are run as separate steps, rather than one
-      # `ctest` over everything, so the log distinguishes what ran from what
-      # could not. ctest counts a skipped test as passed, so a single run
-      # reports "100% tests passed out of 549" while a third of them never
-      # executed -- a green tick that overstates its own coverage.
+      # The three suites run as separate steps, rather than one `ctest` over
+      # everything, so the log distinguishes what ran from what could not.
+      # ctest counts a skipped test as passed, so a single run would report
+      # "100% tests passed" whether or not the database-backed tests
+      # executed -- a green tick that can overstate its own coverage.
+      #
+      # The database-backed suites read SYNCBOX_TEST_DATABASE_URL and skip
+      # themselves when it is unset. It is set here, so they run.
       - name: Unit tests
         run: ctest --preset windows-release -L unit --output-on-failure
 
       - name: Integration tests
         run: ctest --preset windows-release -L integration --output-on-failure
+        env:
+          SYNCBOX_TEST_DATABASE_URL: ${{ steps.postgres.outputs.connection-uri }}
 
-      # Same story as the integration suite: every one of these needs
-      # PostgreSQL, so they all skip here. Run as its own step anyway, so the
-      # log shows the suite exists rather than folding it into a total.
+      # Several clients against one server, including tests that stop the
+      # server and start it again. Slower than the other two suites and kept
+      # separate for that reason as much as any other.
       - name: System tests
         run: ctest --preset windows-release -L system --output-on-failure
+        env:
+          SYNCBOX_TEST_DATABASE_URL: ${{ steps.postgres.outputs.connection-uri }}
 
-      # Everything that needs PostgreSQL skips itself when
-      # SYNCBOX_TEST_DATABASE_URL is unset, which it is here. The count goes
-      # in the job summary so the gap is a number someone can see, not a
-      # footnote in a workflow file.
-      - name: Report database-backed coverage
+      # How much of the suite actually executed, as a number in the job
+      # summary rather than something a reader has to total up from three
+      # step logs. A skipped test is reported as passed by ctest, so without
+      # this the tick on a run where the database was missing would look
+      # exactly like the tick on a run where it was not.
+      - name: Report test coverage
         if: always()
         shell: pwsh
+        env:
+          SYNCBOX_TEST_DATABASE_URL: ${{ steps.postgres.outputs.connection-uri }}
         run: |
           $output = ctest --preset windows-release 2>&1 | Out-String
           $skipped = ([regex]::Matches($output, '\(Skipped\)')).Count
@@ -77,11 +105,14 @@ jobs:
           if ($output -match 'out of (\d+)') { $total = [int]$Matches[1] }
           $ran = $total - $skipped
 
-          $line = "**$ran of $total tests executed.** $skipped were skipped: they need " +
-                  "PostgreSQL, and ``SYNCBOX_TEST_DATABASE_URL`` is not set in CI. " +
-                  "The full suite runs locally against a real database before every commit."
+          if ($skipped -eq 0) {
+              $line = "**All $total tests executed** against PostgreSQL 16 on the runner."
+          } else {
+              $line = "**$ran of $total tests executed.** $skipped were skipped -- " +
+                      "check the step logs for why, since the database is available here."
+          }
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $line
-          Write-Host "::notice::$ran of $total tests executed; $skipped skipped (no database)"
+          Write-Host "::notice::$ran of $total tests executed; $skipped skipped"
 
   linux:
     name: Build server (Linux)
